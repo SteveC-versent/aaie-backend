@@ -73,20 +73,20 @@ export class AIService {
             const hasExamples = /\b(for example|such as|including|specifically)\b/i.test(content);
             const hasAnalysis = /\b(therefore|however|consequently|as a result)\b/i.test(content);
             return {
-                conceptual: this.calculateConceptualScore(wordCount, hasCitations),
-                application: this.calculateApplicationScore(wordCount, hasExamples),
-                evaluation: this.calculateEvaluationScore(wordCount, hasAnalysis),
-                writing: this.calculateWritingScore(wordCount, content)
+                conceptual: this.calculateConceptualLevel(wordCount, hasCitations),
+                application: this.calculateApplicationLevel(wordCount, hasExamples),
+                evaluation: this.calculateEvaluationLevel(wordCount, hasAnalysis),
+                writing: this.calculateWritingLevel(wordCount, content)
             };
         }
         catch (error) {
             console.error('AI rubric scoring failed:', error);
-            // Fallback to random scores
+            // Fallback to average levels
             return {
-                conceptual: Math.floor(Math.random() * 4) + 1,
-                application: Math.floor(Math.random() * 4) + 1,
-                evaluation: Math.floor(Math.random() * 4) + 1,
-                writing: Math.floor(Math.random() * 4) + 1
+                conceptual: 'average',
+                application: 'average',
+                evaluation: 'average',
+                writing: 'average'
             };
         }
     }
@@ -106,12 +106,16 @@ export class AIService {
             // Mock implementation
             await this.simulateAPICall();
             const wordCount = content.split(/\s+/).length;
-            const avgScore = (rubric_scores.conceptual + rubric_scores.application + rubric_scores.evaluation + rubric_scores.writing) / 4;
+            // Count levels to determine overall quality
+            const levels = [rubric_scores.conceptual, rubric_scores.application, rubric_scores.evaluation, rubric_scores.writing];
+            const excellentCount = levels.filter(level => level === 'excellent').length;
+            const goodCount = levels.filter(level => level === 'good').length;
+            const averageCount = levels.filter(level => level === 'average').length;
             let feedback = '';
-            if (avgScore >= 3.5) {
+            if (excellentCount >= 2 || (excellentCount >= 1 && goodCount >= 2)) {
                 feedback = 'Excellent work! This submission demonstrates strong understanding and clear communication. ';
             }
-            else if (avgScore >= 2.5) {
+            else if (goodCount >= 2 || (goodCount >= 1 && averageCount >= 2)) {
                 feedback = 'Good work with room for improvement. Consider adding more specific examples and analysis. ';
             }
             else {
@@ -149,7 +153,7 @@ export class AIService {
             const [classification, rubric_scores, feedback] = await Promise.all([
                 this.classifySubmission(content),
                 this.scoreRubric(content),
-                this.generateFeedback(content, { classification: 'Human', confidence: 0.8 }, { conceptual: 3, application: 3, evaluation: 3, writing: 3 })
+                this.generateFeedback(content, { classification: 'Human', confidence: 0.8 }, { conceptual: 'average', application: 'average', evaluation: 'average', writing: 'average' })
             ]);
             // Generate final feedback with actual classification and scores
             const finalFeedback = await this.generateFeedback(content, classification, rubric_scores);
@@ -164,7 +168,7 @@ export class AIService {
             // Fallback evaluation
             return {
                 classification: { classification: 'Human', confidence: 0.7 },
-                rubric_scores: { conceptual: 3, application: 3, evaluation: 3, writing: 3 },
+                rubric_scores: { conceptual: 'average', application: 'average', evaluation: 'average', writing: 'average' },
                 ai_feedback: 'This submission demonstrates good understanding of the topic. Consider adding more specific examples and analysis.'
             };
         }
@@ -173,7 +177,7 @@ export class AIService {
         // Simulate API latency
         await new Promise(resolve => setTimeout(resolve, 100 + Math.random() * 200));
     }
-    calculateConceptualScore(wordCount, hasCitations) {
+    calculateConceptualLevel(wordCount, hasCitations) {
         let score = 2; // Base score
         if (wordCount > 100)
             score += 1;
@@ -181,9 +185,16 @@ export class AIService {
             score += 1;
         if (wordCount > 200)
             score += 1;
-        return Math.min(4, Math.max(1, score));
+        const finalScore = Math.min(4, Math.max(1, score));
+        if (finalScore >= 4)
+            return 'excellent';
+        if (finalScore >= 3)
+            return 'good';
+        if (finalScore >= 2)
+            return 'average';
+        return 'needs_improvement';
     }
-    calculateApplicationScore(wordCount, hasExamples) {
+    calculateApplicationLevel(wordCount, hasExamples) {
         let score = 2; // Base score
         if (hasExamples)
             score += 1;
@@ -191,9 +202,16 @@ export class AIService {
             score += 1;
         if (wordCount > 300)
             score += 1;
-        return Math.min(4, Math.max(1, score));
+        const finalScore = Math.min(4, Math.max(1, score));
+        if (finalScore >= 4)
+            return 'excellent';
+        if (finalScore >= 3)
+            return 'good';
+        if (finalScore >= 2)
+            return 'average';
+        return 'needs_improvement';
     }
-    calculateEvaluationScore(wordCount, hasAnalysis) {
+    calculateEvaluationLevel(wordCount, hasAnalysis) {
         let score = 2; // Base score
         if (hasAnalysis)
             score += 1;
@@ -201,9 +219,16 @@ export class AIService {
             score += 1;
         if (wordCount > 250)
             score += 1;
-        return Math.min(4, Math.max(1, score));
+        const finalScore = Math.min(4, Math.max(1, score));
+        if (finalScore >= 4)
+            return 'excellent';
+        if (finalScore >= 3)
+            return 'good';
+        if (finalScore >= 2)
+            return 'average';
+        return 'needs_improvement';
     }
-    calculateWritingScore(wordCount, content) {
+    calculateWritingLevel(wordCount, content) {
         let score = 2; // Base score
         const sentences = content.split(/[.!?]+/).filter(s => s.trim().length > 0);
         const avgSentenceLength = sentences.length > 0 ? wordCount / sentences.length : 0;
@@ -213,7 +238,94 @@ export class AIService {
             score += 1;
         if (content.includes('.') && content.includes(','))
             score += 1;
-        return Math.min(4, Math.max(1, score));
+        const finalScore = Math.min(4, Math.max(1, score));
+        if (finalScore >= 4)
+            return 'excellent';
+        if (finalScore >= 3)
+            return 'good';
+        if (finalScore >= 2)
+            return 'average';
+        return 'needs_improvement';
+    }
+    /**
+     * Evaluate a single criterion using LLM
+     */
+    async evaluateCriterion(prompt) {
+        try {
+            // TODO: Replace with real LLM API call
+            // For now, return mock evaluation
+            await this.simulateAPICall();
+            // Mock response - in real implementation, this would call the LLM API
+            return {
+                score: 3 + Math.floor(Math.random() * 2), // 3-4
+                level: ['average', 'good'][Math.floor(Math.random() * 2)],
+                reasoning: 'The student demonstrates understanding of the key concepts with room for improvement.',
+                evidence: ['Example from submission', 'Another example'],
+                suggestions: ['Provide more specific examples', 'Expand on key concepts']
+            };
+        }
+        catch (error) {
+            console.error('Criterion evaluation failed:', error);
+            return {
+                score: 3,
+                level: 'average',
+                reasoning: 'Evaluation failed, assigned average score',
+                evidence: [],
+                suggestions: ['Please review this criterion manually']
+            };
+        }
+    }
+    /**
+     * Generate combined analysis
+     */
+    async generateCombinedAnalysis(prompt) {
+        try {
+            // TODO: Replace with real LLM API call
+            await this.simulateAPICall();
+            // Mock response
+            return {
+                strengths: ['Good understanding of basic concepts', 'Clear writing style'],
+                weaknesses: ['Limited depth of analysis', 'Few specific examples'],
+                improvement_areas: ['Critical thinking', 'Evidence-based arguments'],
+                next_steps: ['Review rubric criteria', 'Practice with more examples', 'Seek feedback from instructor']
+            };
+        }
+        catch (error) {
+            console.error('Combined analysis failed:', error);
+            return {
+                strengths: ['Submitted on time'],
+                weaknesses: ['Analysis incomplete'],
+                improvement_areas: ['Overall understanding'],
+                next_steps: ['Review assignment requirements']
+            };
+        }
+    }
+    /**
+     * Generate rubric-based feedback
+     */
+    async generateRubricFeedback(content, rubric, scores) {
+        try {
+            // TODO: Replace with real LLM API call
+            await this.simulateAPICall();
+            // Mock feedback generation
+            const overallScore = Object.values(scores).reduce((sum, score) => sum + score.score, 0) / Object.keys(scores).length;
+            if (overallScore >= 4) {
+                return "Excellent work! Your submission demonstrates strong understanding of the key concepts. You've provided clear analysis and good examples. To reach the next level, consider adding more critical evaluation and connecting your ideas more explicitly.";
+            }
+            else if (overallScore >= 3) {
+                return "Good work! You show solid understanding of the main concepts. Your analysis is clear and well-structured. To improve, try to provide more specific examples and deepen your critical analysis of the topic.";
+            }
+            else if (overallScore >= 2) {
+                return "Your submission shows basic understanding of the concepts. You're on the right track, but there's room for improvement. Focus on providing more detailed explanations and specific examples to support your points.";
+            }
+            else {
+                return "Your submission needs more development. While you've made a start, consider reviewing the assignment requirements and rubric criteria. Focus on demonstrating clearer understanding of the key concepts and providing more substantial analysis.";
+            }
+        }
+        catch (error) {
+            console.error('Feedback generation failed:', error);
+            return 'Feedback generation is temporarily unavailable. Please review the rubric scores for guidance.';
+        }
     }
 }
 // Export singleton instance

@@ -92,6 +92,7 @@ const AssignmentSchema = new Schema({
     rubric_criteria: { type: Object },
     isPublished: { type: Boolean, default: false },
     maxSubmissions: { type: Number, default: 1 },
+    status: { type: String, enum: ['active', 'closed'], default: 'active' },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 const SubmissionSchema = new Schema({
     assignment_id: { type: Schema.Types.ObjectId, ref: 'Assignment', required: true },
@@ -141,6 +142,7 @@ const Assignment = mongoose.model('Assignment', AssignmentSchema);
 const Submission = mongoose.model('Submission', SubmissionSchema);
 const Evaluation = mongoose.model('Evaluation', EvaluationSchema);
 const File = mongoose.model('File', FileSchema);
+// Models will be initialized after routes are imported
 // Mock AI Service
 class MockAIService {
     async classifySubmission(content) {
@@ -838,20 +840,11 @@ app.post('/llm/rubric-score', async (req, res) => {
     try {
         const { student_submission } = req.body;
         const rubricScores = await aiService.scoreRubric(student_submission || '');
-        const scoreToLabel = (score) => {
-            if (score >= 4)
-                return 'Excellent';
-            if (score >= 3)
-                return 'Good';
-            if (score >= 2)
-                return 'Fair';
-            return 'Poor';
-        };
         res.json({
-            structure: scoreToLabel(rubricScores.writing),
-            clarity: scoreToLabel(rubricScores.conceptual),
-            relevance: scoreToLabel(rubricScores.application),
-            academic_writing: scoreToLabel(rubricScores.evaluation)
+            structure: rubricScores.writing,
+            clarity: rubricScores.conceptual,
+            relevance: rubricScores.application,
+            academic_writing: rubricScores.evaluation
         });
     }
     catch (error) {
@@ -1087,7 +1080,13 @@ app.post('/api/assignments', authMiddleware, async (req, res) => {
 });
 app.get('/api/assignments', authMiddleware, async (req, res) => {
     try {
-        const assignments = await Assignment.find({ owner_id: req.user.userId })
+        const { status } = req.query;
+        // Build filter object
+        const filter = { owner_id: req.user.userId };
+        if (status) {
+            filter.status = status;
+        }
+        const assignments = await Assignment.find(filter)
             .sort({ created_at: -1 });
         const withCounts = await Promise.all(assignments.map(async (a) => {
             const count = await Submission.countDocuments({ assignment_id: a._id });
@@ -1230,7 +1229,22 @@ app.get('/api/submissions', authMiddleware, async (req, res) => {
     try {
         const userAssignments = await Assignment.find({ owner_id: req.user.userId }).select('_id');
         const assignmentIds = userAssignments.map(a => a._id);
-        const submissions = await Submission.find({ assignment_id: { $in: assignmentIds } })
+        // Check if assignment filter is provided
+        const assignmentFilter = req.query.assignment;
+        let queryFilter = { assignment_id: { $in: assignmentIds } };
+        // If assignment filter is provided, filter by specific assignment
+        if (assignmentFilter) {
+            // Verify the assignment belongs to the user
+            const targetAssignment = await Assignment.findOne({
+                _id: assignmentFilter,
+                owner_id: req.user.userId
+            });
+            if (!targetAssignment) {
+                return res.status(404).json({ error: 'Assignment not found or access denied' });
+            }
+            queryFilter = { assignment_id: assignmentFilter };
+        }
+        const submissions = await Submission.find(queryFilter)
             .sort({ created_at: -1 })
             .populate('assignment_id', 'title unit_code');
         const result = await Promise.all(submissions.map(async (s) => {
@@ -1358,6 +1372,62 @@ app.patch('/api/submissions/:id/status', authMiddleware, async (req, res) => {
     catch (error) {
         console.error('Update status error:', error);
         res.status(500).json({ error: 'Failed to update status' });
+    }
+});
+// Update AI feedback
+app.patch('/api/submissions/:id/ai-feedback', authMiddleware, async (req, res) => {
+    try {
+        const { llm_feedback } = req.body;
+        if (llm_feedback === undefined) {
+            return res.status(400).json({ error: 'AI feedback is required' });
+        }
+        const submission = await Submission.findById(req.params.id);
+        if (!submission) {
+            return res.status(404).json({ error: 'Submission not found' });
+        }
+        // Verify user owns the assignment
+        const assignment = await Assignment.findOne({
+            _id: submission.assignment_id,
+            owner_id: req.user.userId
+        });
+        if (!assignment) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+        // Update or create evaluation with AI feedback
+        let evaluation = await Evaluation.findOne({ submission_id: submission._id });
+        if (!evaluation) {
+            evaluation = new Evaluation({
+                submission_id: submission._id,
+                classification: 'Human', // Default classification
+                confidence: 1.0,
+                rubric_scores: {},
+                llm_feedback: llm_feedback,
+                evaluated_by: new mongoose.Types.ObjectId(req.user.userId)
+            });
+        }
+        else {
+            evaluation.llm_feedback = llm_feedback;
+            evaluation.evaluated_by = new mongoose.Types.ObjectId(req.user.userId);
+            // Add to evaluation history
+            evaluation.evaluation_history.push({
+                timestamp: new Date(),
+                classification: evaluation.classification,
+                confidence: evaluation.confidence,
+                rubric_scores: evaluation.rubric_scores,
+                llm_feedback: llm_feedback,
+                teacher_notes: evaluation.teacher_notes
+            });
+        }
+        await evaluation.save();
+        const evaluationData = evaluation.toObject();
+        res.json({
+            llm_feedback: evaluationData.llm_feedback,
+            evaluation_history: evaluationData.evaluation_history
+        });
+    }
+    catch (error) {
+        console.error('Update AI feedback error:', error);
+        res.status(500).json({ error: 'Failed to update AI feedback' });
     }
 });
 // Update submission
@@ -1509,6 +1579,15 @@ app.delete('/api/users/:id', authMiddleware, adminMiddleware, async (req, res) =
         res.status(500).json({ error: 'Failed to delete user' });
     }
 });
+// Import and add JSON assignment routes
+import assignmentRoutes from './routes/assignments.js';
+import rubricEvaluationRoutes from './routes/rubric-evaluation.js';
+import pdfSubmissionRoutes, { initializeModels } from './routes/pdf-submission.js';
+// Initialize models for PDF submission routes after they're defined
+initializeModels();
+app.use('/api/json-assignments', assignmentRoutes);
+app.use('/api/rubric-evaluation', rubricEvaluationRoutes);
+app.use('/api/pdf-submission', pdfSubmissionRoutes);
 // Start server
 const port = process.env.PORT || 4000;
 connectDb().then(() => {

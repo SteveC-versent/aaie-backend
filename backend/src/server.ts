@@ -186,6 +186,7 @@ const AssignmentSchema = new Schema({
   rubric_criteria: { type: Object },
   isPublished: { type: Boolean, default: false },
   maxSubmissions: { type: Number, default: 1 },
+  status: { type: String, enum: ['active', 'closed'], default: 'active' },
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 
 const SubmissionSchema = new Schema({
@@ -239,6 +240,8 @@ const Assignment = mongoose.model<AssignmentDocument>('Assignment', AssignmentSc
 const Submission = mongoose.model<SubmissionDocument>('Submission', SubmissionSchema);
 const Evaluation = mongoose.model<EvaluationDocument>('Evaluation', EvaluationSchema);
 const File = mongoose.model<FileDocument>('File', FileSchema);
+
+// Models will be initialized after routes are imported
 
 // Mock AI Service
 class MockAIService {
@@ -952,18 +955,11 @@ app.post('/llm/rubric-score', async (req: Request, res: Response) => {
     const { student_submission } = req.body;
     const rubricScores = await aiService.scoreRubric(student_submission || '');
     
-    const scoreToLabel = (score: number): string => {
-      if (score >= 4) return 'Excellent';
-      if (score >= 3) return 'Good';
-      if (score >= 2) return 'Fair';
-      return 'Poor';
-    };
-    
     res.json({
-      structure: scoreToLabel(rubricScores.writing),
-      clarity: scoreToLabel(rubricScores.conceptual),
-      relevance: scoreToLabel(rubricScores.application),
-      academic_writing: scoreToLabel(rubricScores.evaluation)
+      structure: rubricScores.writing,
+      clarity: rubricScores.conceptual,
+      relevance: rubricScores.application,
+      academic_writing: rubricScores.evaluation
     });
   } catch (error) {
     res.status(500).json({ error: 'Rubric scoring failed' });
@@ -1240,7 +1236,15 @@ app.post('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, r
 
 app.get('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const assignments = await Assignment.find({ owner_id: req.user!.userId })
+    const { status } = req.query;
+    
+    // Build filter object
+    const filter: any = { owner_id: req.user!.userId };
+    if (status) {
+      filter.status = status;
+    }
+    
+    const assignments = await Assignment.find(filter)
       .sort({ created_at: -1 });
     
     const withCounts = await Promise.all(assignments.map(async (a) => {
@@ -1405,7 +1409,26 @@ app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, re
     const userAssignments = await Assignment.find({ owner_id: req.user!.userId }).select('_id');
     const assignmentIds = userAssignments.map(a => a._id);
     
-    const submissions = await Submission.find({ assignment_id: { $in: assignmentIds } })
+    // Check if assignment filter is provided
+    const assignmentFilter = req.query.assignment as string;
+    let queryFilter: any = { assignment_id: { $in: assignmentIds } };
+    
+    // If assignment filter is provided, filter by specific assignment
+    if (assignmentFilter) {
+      // Verify the assignment belongs to the user
+      const targetAssignment = await Assignment.findOne({
+        _id: assignmentFilter,
+        owner_id: req.user!.userId
+      });
+      
+      if (!targetAssignment) {
+        return res.status(404).json({ error: 'Assignment not found or access denied' });
+      }
+      
+      queryFilter = { assignment_id: assignmentFilter };
+    }
+    
+    const submissions = await Submission.find(queryFilter)
       .sort({ created_at: -1 })
       .populate('assignment_id', 'title unit_code');
     
@@ -1780,6 +1803,18 @@ app.delete('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authen
     res.status(500).json({ error: 'Failed to delete user' });
   }
 });
+
+// Import and add JSON assignment routes
+import assignmentRoutes from './routes/assignments.js';
+import rubricEvaluationRoutes from './routes/rubric-evaluation.js';
+import pdfSubmissionRoutes, { initializeModels } from './routes/pdf-submission.js';
+
+// Initialize models for PDF submission routes after they're defined
+initializeModels();
+
+app.use('/api/json-assignments', assignmentRoutes);
+app.use('/api/rubric-evaluation', rubricEvaluationRoutes);
+app.use('/api/pdf-submission', pdfSubmissionRoutes);
 
 // Start server
 const port = process.env.PORT || 4000;
