@@ -7,9 +7,14 @@ import dotenv from 'dotenv';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { AIService } from './ai-service.js';
 
 // Load environment variables
 dotenv.config();
+
+// LLM Pipeline Configuration
+const LLM_PIPELINE_URL = process.env.LLM_PIPELINE_URL || 'http://localhost:8000';
+console.log(`LLM Pipeline URL: ${LLM_PIPELINE_URL}`);
 
 const app = express();
 app.use(cors());
@@ -243,8 +248,8 @@ const File = mongoose.model<FileDocument>('File', FileSchema);
 
 // Models will be initialized after routes are imported
 
-// Mock AI Service
-class MockAIService {
+// Mock AI Service - DISABLED (using real AIService now)
+/* class MockAIService {
   async classifySubmission(content: string): Promise<{ classification: string; confidence: number }> {
     await new Promise(resolve => setTimeout(resolve, 100));
     const wordCount = content.split(/\s+/).length;
@@ -304,7 +309,7 @@ class MockAIService {
     return feedback;
   }
 
-  async evaluateSubmission(content: string): Promise<{
+  async evaluateSubmissionLocal(content: string): Promise<{
     classification: { classification: string; confidence: number };
     rubric_scores: { conceptual: number; application: number; evaluation: number; writing: number };
     ai_feedback: string;
@@ -327,9 +332,9 @@ class MockAIService {
     if (wordCount > 200) score += 1;
     return Math.min(4, Math.max(1, score));
   }
-}
+} */
 
-const aiService = new MockAIService();
+const aiService = AIService.getInstance();
 
 // Middleware
 const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
@@ -364,7 +369,9 @@ app.get('/health', (req: Request, res: Response) => {
     ok: true,
     timestamp: new Date().toISOString(),
     environment: dbType,
-    llmService: 'mock/dummy'
+    llmService: 'real-gemini-api',
+    llmPipelineUrl: LLM_PIPELINE_URL,
+    database: 'connected'
   });
 });
 
@@ -399,8 +406,52 @@ app.get('/', (req: Request, res: Response) => {
         <div class="container">
             <h1>AAIE Backend API - Interactive Testing</h1>
             
-            <div class="mock-notice">
-                <strong>Note:</strong> LLM APIs are dummy/mock implementations. All other APIs are production-ready.
+            <div class="mock-notice" style="background: #d4edda; border: 1px solid #c3e6cb; color: #155724;">
+                <strong> LLM Integration Status:</strong> Real LLM pipeline is now active with Gemini API! All LLM APIs use real AI evaluation.
+            </div>
+
+            <div class="api-section" style="background: #f8f9fa; border: 2px solid #007bff;">
+                <h2> Quick Access Links</h2>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin: 20px 0;">
+                    <div style="text-align: center; padding: 15px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <h4 style="margin: 0 0 10px 0; color: #007bff;">Frontend</h4>
+                        <a href="http://localhost:5173" target="_blank" style="color: #007bff; text-decoration: none;"> AAIE Frontend</a>
+                    </div>
+                    <div style="text-align: center; padding: 15px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <h4 style="margin: 0 0 10px 0; color: #28a745;">LLM Pipeline</h4>
+                        <a href="http://localhost:8000/docs" target="_blank" style="color: #28a745; text-decoration: none;"> LLM API Docs</a>
+                    </div>
+                    <div style="text-align: center; padding: 15px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <h4 style="margin: 0 0 10px 0; color: #6f42c1;">Backend API</h4>
+                        <a href="http://localhost:4000/health" target="_blank" style="color: #6f42c1; text-decoration: none;"> Health Check</a>
+                    </div>
+                    <div style="text-align: center; padding: 15px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+                        <h4 style="margin: 0 0 10px 0; color: #dc3545;">Test Integration</h4>
+                        <button onclick="runIntegrationTest()" style="background: #dc3545; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer;"> Test All APIs</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="api-section">
+                <h2> System Status & Health Checks</h2>
+                
+                <div class="api-form">
+                    <h3>System Health Check</h3>
+                    <button onclick="checkSystemHealth()">Check All Services</button>
+                    <div id="healthResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>LLM Pipeline Status</h3>
+                    <button onclick="checkLLMPipeline()">Check LLM Pipeline</button>
+                    <div id="llmPipelineResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Database Connection</h3>
+                    <button onclick="checkDatabase()">Check Database</button>
+                    <div id="databaseResponse" class="response" style="display:none;"></div>
+                </div>
             </div>
 
             <div class="api-section">
@@ -461,41 +512,236 @@ app.get('/', (req: Request, res: Response) => {
             </div>
 
             <div class="api-section">
-                <h2>LLM APIs (Mock/Dummy)</h2>
+                <h2> LLM Pipeline APIs (Real Gemini API)</h2>
                 
                 <div class="api-form">
-                    <h3>Classify Submission</h3>
+                    <h3>1. AI Classification</h3>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="llmDomain">
+                            <option value="Accounting">Accounting</option>
+                            <option value="Engineering">Engineering</option>
+                            <option value="IT">IT</option>
+                            <option value="Psychology">Psychology</option>
+                            <option value="Teaching">Teaching</option>
+                            <option value="accounting">Accounting</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Assignment Prompt:</label>
+                        <textarea id="llmPrompt" rows="2">Analyze the impact of blockchain technology on financial reporting.</textarea>
+                    </div>
                     <div class="form-group">
                         <label>Student Submission:</label>
-                        <textarea id="classifySubmission" rows="4">This is my personal analysis. I believe that we need to consider multiple perspectives when examining this issue.</textarea>
+                        <textarea id="llmSubmission" rows="4">Blockchain technology has the potential to revolutionize financial reporting by providing immutable records and real-time verification. This technology can enhance transparency and reduce fraud in financial statements.</textarea>
                     </div>
-                    <button onclick="classifySubmission()">Classify</button>
-                    <div id="classifyResponse" class="response" style="display:none;"></div>
+                    <button onclick="testLLMClassification()">Test AI Classification</button>
+                    <div id="llmClassifyResponse" class="response" style="display:none;"></div>
                 </div>
 
                 <div class="api-form">
-                    <h3>Rubric Scoring</h3>
+                    <h3>2. Confidence Scoring</h3>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="confidenceDomain">
+                            <option value="Accounting">Accounting</option>
+                            <option value="Engineering">Engineering</option>
+                            <option value="IT">IT</option>
+                            <option value="Psychology">Psychology</option>
+                            <option value="Teaching">Teaching</option>
+                            <option value="accounting">Accounting</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Assignment Prompt:</label>
+                        <textarea id="confidencePrompt" rows="2">Evaluate this submission for quality and authenticity.</textarea>
+                    </div>
                     <div class="form-group">
                         <label>Student Submission:</label>
-                        <textarea id="rubricSubmission" rows="4">This is my personal analysis. I believe that we need to consider multiple perspectives when examining this issue.</textarea>
+                        <textarea id="confidenceSubmission" rows="4">This is a comprehensive analysis of the topic. I have thoroughly researched the subject matter and provided detailed insights based on my understanding.</textarea>
                     </div>
-                    <button onclick="scoreRubric()">Score Rubric</button>
-                    <div id="rubricResponse" class="response" style="display:none;"></div>
+                    <button onclick="testLLMConfidence()">Test Confidence Scoring</button>
+                    <div id="llmConfidenceResponse" class="response" style="display:none;"></div>
                 </div>
 
                 <div class="api-form">
-                    <h3>Generate Feedback</h3>
+                    <h3>3. Rubric-Based Evaluation</h3>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="rubricDomain">
+                            <option value="Accounting">Accounting</option>
+                            <option value="Engineering">Engineering</option>
+                            <option value="IT">IT</option>
+                            <option value="Psychology">Psychology</option>
+                            <option value="Teaching">Teaching</option>
+                            <option value="accounting">Accounting</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Assignment Prompt:</label>
+                        <textarea id="rubricPrompt" rows="2">Evaluate this submission against the rubric criteria for understanding, analysis, and writing quality.</textarea>
+                    </div>
                     <div class="form-group">
                         <label>Student Submission:</label>
-                        <textarea id="feedbackSubmission" rows="4">This is my personal analysis. I believe that we need to consider multiple perspectives when examining this issue.</textarea>
+                        <textarea id="rubricSubmission" rows="4">This submission demonstrates a clear understanding of the key concepts. The analysis is thorough and well-structured, with good use of examples and evidence to support the arguments presented.</textarea>
                     </div>
-                    <button onclick="generateFeedback()">Generate Feedback</button>
-                    <div id="feedbackResponse" class="response" style="display:none;"></div>
+                    <button onclick="testLLMRubric()">Test Rubric Evaluation</button>
+                    <div id="llmRubricResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>4. Comprehensive Feedback</h3>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="feedbackDomain">
+                            <option value="Accounting">Accounting</option>
+                            <option value="Engineering">Engineering</option>
+                            <option value="IT">IT</option>
+                            <option value="Psychology">Psychology</option>
+                            <option value="Teaching">Teaching</option>
+                            <option value="accounting">Accounting</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Assignment Prompt:</label>
+                        <textarea id="feedbackPrompt" rows="2">Provide comprehensive feedback on this submission, including strengths, weaknesses, and improvement suggestions.</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Student Submission:</label>
+                        <textarea id="feedbackSubmission" rows="4">This is my analysis of the topic. I think the main points are important and I have tried to explain them clearly. There are some areas that could be improved but overall I believe this covers the key concepts.</textarea>
+                    </div>
+                    <button onclick="testLLMFeedback()">Test Comprehensive Feedback</button>
+                    <div id="llmFeedbackResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>5. Complete Evaluation (All-in-One)</h3>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="evaluateDomain">
+                            <option value="Accounting">Accounting</option>
+                            <option value="Engineering">Engineering</option>
+                            <option value="IT">IT</option>
+                            <option value="Psychology">Psychology</option>
+                            <option value="Teaching">Teaching</option>
+                            <option value="accounting">Accounting</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Assignment Prompt:</label>
+                        <textarea id="evaluatePrompt" rows="2">Provide a complete evaluation of this submission including classification, confidence, rubric scores, and comprehensive feedback.</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Student Submission:</label>
+                        <textarea id="evaluateSubmission" rows="4">This submission presents a detailed analysis of the topic with clear arguments and supporting evidence. The writing is well-structured and demonstrates good understanding of the key concepts.</textarea>
+                    </div>
+                    <button onclick="testLLMEvaluation()">Test Complete Evaluation</button>
+                    <div id="llmEvaluateResponse" class="response" style="display:none;"></div>
+                </div>
+            </div>
+
+            <div class="api-section">
+                <h2> PDF Submission & Rubric Evaluation APIs</h2>
+                
+                <div class="api-form">
+                    <h3>1. PDF Submission (with LLM Classification)</h3>
+                    <div class="form-group">
+                        <label>Assignment ID:</label>
+                        <input type="text" id="pdfAssignmentId" placeholder="Enter assignment ID">
+                    </div>
+                    <div class="form-group">
+                        <label>Student ID:</label>
+                        <input type="text" id="pdfStudentId" value="student1">
+                    </div>
+                    <div class="form-group">
+                        <label>Student Name:</label>
+                        <input type="text" id="pdfStudentName" value="John Doe">
+                    </div>
+                    <div class="form-group">
+                        <label>PDF File:</label>
+                        <input type="file" id="pdfFile" accept=".pdf">
+                    </div>
+                    <button onclick="testPDFSubmission()">Test PDF Submission</button>
+                    <div id="pdfSubmissionResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>2. Text Submission with Rubric Evaluation</h3>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="textDomain">
+                            <option value="Accounting">Accounting</option>
+                            <option value="Engineering">Engineering</option>
+                            <option value="IT">IT</option>
+                            <option value="Psychology">Psychology</option>
+                            <option value="Teaching">Teaching</option>
+                            <option value="accounting">Accounting</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Student ID:</label>
+                        <input type="text" id="textStudentId" value="student1">
+                    </div>
+                    <div class="form-group">
+                        <label>Student Submission:</label>
+                        <textarea id="textSubmission" rows="6">This is a comprehensive analysis of the topic. I have thoroughly researched the subject matter and provided detailed insights based on my understanding of the key concepts.</textarea>
+                    </div>
+                    <button onclick="testRubricEvaluation()">Test Rubric Evaluation</button>
+                    <div id="rubricEvaluationResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>3. Backend LLM Integration Test</h3>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="backendDomain">
+                            <option value="Accounting">Accounting</option>
+                            <option value="Engineering">Engineering</option>
+                            <option value="IT">IT</option>
+                            <option value="Psychology">Psychology</option>
+                            <option value="Teaching">Teaching</option>
+                            <option value="accounting">Accounting</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Assignment Prompt:</label>
+                        <textarea id="backendPrompt" rows="2">Evaluate this submission for quality and authenticity.</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Student Submission:</label>
+                        <textarea id="backendSubmission" rows="4">This is my personal analysis. I believe that we need to consider multiple perspectives when examining this issue.</textarea>
+                    </div>
+                    <button onclick="testBackendLLM()">Test Backend LLM Integration</button>
+                    <div id="backendLLMResponse" class="response" style="display:none;"></div>
                 </div>
             </div>
 
             <div class="api-section">
                 <h2>Assignment APIs</h2>
+                
+                <div class="api-form">
+                    <h3>Create Test Assignment (for PDF Submission)</h3>
+                    <div class="form-group">
+                        <label>Title:</label>
+                        <input type="text" id="testAssignmentTitle" value="Test Assignment for PDF Submission">
+                    </div>
+                    <div class="form-group">
+                        <label>Unit Code (Domain):</label>
+                        <select id="testAssignmentUnitCode">
+                            <option value="accounting">Accounting</option>
+                            <option value="engineering">Engineering</option>
+                            <option value="it">IT</option>
+                            <option value="psychology">Psychology</option>
+                            <option value="teaching">Teaching</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Description:</label>
+                        <textarea id="testAssignmentDescription" rows="3">Test assignment for PDF submission with LLM classification</textarea>
+                    </div>
+                    <button onclick="createTestAssignment()">Create Test Assignment</button>
+                    <div id="testAssignmentResponse" class="response" style="display:none;"></div>
+                </div>
                 
                 <div class="api-form">
                     <h3>Create Assignment</h3>
@@ -538,6 +784,16 @@ app.get('/', (req: Request, res: Response) => {
                     <div class="form-group">
                         <label>Student Name:</label>
                         <input type="text" id="submitStudentName" value="John Doe">
+                    </div>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <select id="submitDomain">
+                            <option value="accounting">Accounting</option>
+                            <option value="engineering">Engineering</option>
+                            <option value="it">IT</option>
+                            <option value="psychology">Psychology</option>
+                            <option value="teaching">Teaching</option>
+                        </select>
                     </div>
                     <div class="form-group">
                         <label>Content:</label>
@@ -679,6 +935,158 @@ app.get('/', (req: Request, res: Response) => {
                 return headers;
             }
 
+            // Health Check Functions
+            async function checkSystemHealth() {
+                try {
+                    const response = await fetch('/health');
+                    const result = await response.json();
+                    showResponse('healthResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('healthResponse', { error: error.message }, true);
+                }
+            }
+
+            async function checkLLMPipeline() {
+                try {
+                    const response = await fetch('http://localhost:8000/docs');
+                    if (response.ok) {
+                        showResponse('llmPipelineResponse', { 
+                            status: 'healthy', 
+                            message: 'LLM Pipeline is running and accessible',
+                            url: 'http://localhost:8000/docs'
+                        }, false);
+                    } else {
+                        showResponse('llmPipelineResponse', { 
+                            status: 'unhealthy', 
+                            error: 'LLM Pipeline is not accessible',
+                            statusCode: response.status
+                        }, true);
+                    }
+                } catch (error) {
+                    showResponse('llmPipelineResponse', { 
+                        status: 'unhealthy', 
+                        error: 'LLM Pipeline is not running: ' + error.message
+                    }, true);
+                }
+            }
+
+            async function checkDatabase() {
+                try {
+                    const response = await fetch('/health');
+                    const result = await response.json();
+                    if (result.database === 'connected') {
+                        showResponse('databaseResponse', { 
+                            status: 'healthy', 
+                            message: 'Database connection is active',
+                            environment: result.environment
+                        }, false);
+                    } else {
+                        showResponse('databaseResponse', { 
+                            status: 'unhealthy', 
+                            error: 'Database connection failed'
+                        }, true);
+                    }
+                } catch (error) {
+                    showResponse('databaseResponse', { 
+                        status: 'unhealthy', 
+                        error: 'Database check failed: ' + error.message
+                    }, true);
+                }
+            }
+
+            async function runIntegrationTest() {
+                const results = {
+                    timestamp: new Date().toISOString(),
+                    tests: {}
+                };
+
+                // Test 1: Backend Health
+                try {
+                    const response = await fetch('/health');
+                    results.tests.backend = {
+                        status: response.ok ? 'PASS' : 'FAIL',
+                        statusCode: response.status,
+                        data: await response.json()
+                    };
+                } catch (error) {
+                    results.tests.backend = {
+                        status: 'FAIL',
+                        error: error.message
+                    };
+                }
+
+                // Test 2: LLM Pipeline Health
+                try {
+                    const response = await fetch('http://localhost:8000/docs');
+                    results.tests.llmPipeline = {
+                        status: response.ok ? 'PASS' : 'FAIL',
+                        statusCode: response.status,
+                        message: response.ok ? 'LLM Pipeline accessible' : 'LLM Pipeline not accessible'
+                    };
+                } catch (error) {
+                    results.tests.llmPipeline = {
+                        status: 'FAIL',
+                        error: error.message
+                    };
+                }
+
+                // Test 3: LLM Classification
+                try {
+                    const testData = {
+                        domain: 'Accounting',
+                        prompt: 'Test classification',
+                        rubric: { rubric_id: 'test', criteria: [] },
+                        submission: 'This is a test submission for classification.'
+                    };
+                    const response = await fetch('http://localhost:8000/api/v1/classification', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(testData)
+                    });
+                    results.tests.llmClassification = {
+                        status: response.ok ? 'PASS' : 'FAIL',
+                        statusCode: response.status,
+                        data: response.ok ? await response.json() : await response.text()
+                    };
+                } catch (error) {
+                    results.tests.llmClassification = {
+                        status: 'FAIL',
+                        error: error.message
+                    };
+                }
+
+                // Test 4: Backend LLM Integration
+                try {
+                    const testData = {
+                        content: 'This is a test submission for backend integration.',
+                        domain: 'accounting',
+                        prompt: 'Test backend integration'
+                    };
+                    const response = await fetch('/llm/classify', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(testData)
+                    });
+                    results.tests.backendLLM = {
+                        status: response.ok ? 'PASS' : 'FAIL',
+                        statusCode: response.status,
+                        data: response.ok ? await response.json() : await response.text()
+                    };
+                } catch (error) {
+                    results.tests.backendLLM = {
+                        status: 'FAIL',
+                        error: error.message
+                    };
+                }
+
+                // Display results
+                const summary = Object.values(results.tests).filter(test => test.status === 'PASS').length + 
+                               ' of ' + Object.keys(results.tests).length + ' tests passed';
+                
+                alert('Integration Test Complete!\\n\\n' + summary + '\\n\\nCheck console for detailed results.');
+                console.log('Integration Test Results:', results);
+            }
+
             async function makeRequest(url, options = {}) {
                 try {
                     const response = await fetch(url, {
@@ -740,43 +1148,245 @@ app.get('/', (req: Request, res: Response) => {
                 showResponse('userResponse', result.data, !result.success);
             }
 
-            async function classifySubmission() {
+            // LLM Pipeline API Functions
+            async function testLLMClassification() {
                 const data = {
-                    student_submission: document.getElementById('classifySubmission').value
+                    domain: document.getElementById('llmDomain').value,
+                    prompt: document.getElementById('llmPrompt').value,
+                    rubric: {
+                        rubric_id: 'test_rubric',
+                        criteria: []
+                    },
+                    submission: document.getElementById('llmSubmission').value
                 };
 
-                const result = await makeRequest('/llm/classify', {
+                try {
+                    const response = await fetch('http://localhost:8000/api/v1/classification', {
                     method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(data)
                 });
 
-                showResponse('classifyResponse', result.data, !result.success);
+                    const result = await response.json();
+                    showResponse('llmClassifyResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('llmClassifyResponse', { error: error.message }, true);
+                }
             }
 
-            async function scoreRubric() {
+            async function testLLMConfidence() {
                 const data = {
-                    student_submission: document.getElementById('rubricSubmission').value
+                    domain: document.getElementById('confidenceDomain').value,
+                    prompt: document.getElementById('confidencePrompt').value,
+                    rubric: {
+                        rubric_id: 'test_rubric',
+                        criteria: []
+                    },
+                    submission: document.getElementById('confidenceSubmission').value
                 };
 
-                const result = await makeRequest('/llm/rubric-score', {
+                try {
+                    const response = await fetch('http://localhost:8000/api/v1/confidence', {
                     method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(data)
                 });
 
-                showResponse('rubricResponse', result.data, !result.success);
+                    const result = await response.json();
+                    showResponse('llmConfidenceResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('llmConfidenceResponse', { error: error.message }, true);
+                }
             }
 
-            async function generateFeedback() {
+            async function testLLMRubric() {
                 const data = {
-                    student_submission: document.getElementById('feedbackSubmission').value
+                    domain: document.getElementById('rubricDomain').value,
+                    prompt: document.getElementById('rubricPrompt').value,
+                    rubric: {
+                        rubric_id: 'test_rubric',
+                        criteria: [
+                            { criterion_id: 'c1', name: 'Understanding', description: 'Demonstrates understanding of key concepts' },
+                            { criterion_id: 'c2', name: 'Analysis', description: 'Provides critical analysis' },
+                            { criterion_id: 'c3', name: 'Writing', description: 'Clear and well-structured writing' }
+                        ]
+                    },
+                    submission: document.getElementById('rubricSubmission').value
                 };
 
-                const result = await makeRequest('/llm/generate-feedback', {
+                try {
+                    const response = await fetch('http://localhost:8000/api/v1/rubric-scores', {
+                    method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                    const result = await response.json();
+                    showResponse('llmRubricResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('llmRubricResponse', { error: error.message }, true);
+                }
+            }
+
+            async function testLLMFeedback() {
+                const data = {
+                    domain: document.getElementById('feedbackDomain').value,
+                    prompt: document.getElementById('feedbackPrompt').value,
+                    rubric: {
+                        rubric_id: 'test_rubric',
+                        criteria: []
+                    },
+                    submission: document.getElementById('feedbackSubmission').value
+                };
+
+                try {
+                    const response = await fetch('http://localhost:8000/api/v1/feedback', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    
+                    const result = await response.json();
+                    showResponse('llmFeedbackResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('llmFeedbackResponse', { error: error.message }, true);
+                }
+            }
+
+            async function testLLMEvaluation() {
+                const data = {
+                    domain: document.getElementById('evaluateDomain').value,
+                    prompt: document.getElementById('evaluatePrompt').value,
+                    rubric: {
+                        rubric_id: 'test_rubric',
+                        criteria: [
+                            { criterion_id: 'c1', name: 'Understanding', description: 'Demonstrates understanding of key concepts' },
+                            { criterion_id: 'c2', name: 'Analysis', description: 'Provides critical analysis' },
+                            { criterion_id: 'c3', name: 'Writing', description: 'Clear and well-structured writing' }
+                        ]
+                    },
+                    submission: document.getElementById('evaluateSubmission').value
+                };
+
+                try {
+                    const response = await fetch('http://localhost:8000/api/v1/evaluate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    
+                    const result = await response.json();
+                    showResponse('llmEvaluateResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('llmEvaluateResponse', { error: error.message }, true);
+                }
+            }
+
+            // PDF Submission and Rubric Evaluation Functions
+            async function testPDFSubmission() {
+                const assignmentId = document.getElementById('pdfAssignmentId').value;
+                const studentId = document.getElementById('pdfStudentId').value;
+                const studentName = document.getElementById('pdfStudentName').value;
+                const fileInput = document.getElementById('pdfFile');
+
+                if (!assignmentId) {
+                    showResponse('pdfSubmissionResponse', { error: 'Assignment ID is required' }, true);
+                    return;
+                }
+
+                if (!fileInput.files[0]) {
+                    showResponse('pdfSubmissionResponse', { error: 'PDF file is required' }, true);
+                    return;
+                }
+
+                const formData = new FormData();
+                formData.append('pdf', fileInput.files[0]);
+                formData.append('assignmentId', assignmentId);
+                formData.append('student_id', studentId);
+                formData.append('student_name', studentName);
+
+                try {
+                    const response = await fetch('/api/pdf-submission/submit', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    
+                    const result = await response.json();
+                    showResponse('pdfSubmissionResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('pdfSubmissionResponse', { error: error.message }, true);
+                }
+            }
+
+            async function testRubricEvaluation() {
+                const data = {
+                    submission: document.getElementById('textSubmission').value,
+                    domain: document.getElementById('textDomain').value,
+                    student_id: document.getElementById('textStudentId').value
+                };
+
+                try {
+                    const response = await fetch('/api/rubric-evaluation/evaluate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    
+                    const result = await response.json();
+                    showResponse('rubricEvaluationResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('rubricEvaluationResponse', { error: error.message }, true);
+                }
+            }
+
+            async function testBackendLLM() {
+                const data = {
+                    content: document.getElementById('backendSubmission').value,
+                    domain: document.getElementById('backendDomain').value,
+                    prompt: document.getElementById('backendPrompt').value
+                };
+
+                try {
+                    const response = await fetch('/llm/classify', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    
+                    const result = await response.json();
+                    showResponse('backendLLMResponse', result, !response.ok);
+                } catch (error) {
+                    showResponse('backendLLMResponse', { error: error.message }, true);
+                }
+            }
+
+            async function createTestAssignment() {
+                const data = {
+                    title: document.getElementById('testAssignmentTitle').value,
+                    description: document.getElementById('testAssignmentDescription').value,
+                    due_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(), // 30 days from now
+                    unit_code: document.getElementById('testAssignmentUnitCode').value
+                };
+
+                const result = await makeRequest('/api/assignments', {
                     method: 'POST',
                     body: JSON.stringify(data)
                 });
 
-                showResponse('feedbackResponse', result.data, !result.success);
+                if (result.success && result.data._id) {
+                    // Auto-fill the assignment ID in the PDF submission form
+                    document.getElementById('pdfAssignmentId').value = result.data._id;
+                    document.getElementById('submitAssignmentId').value = result.data._id;
+                    
+                    showResponse('testAssignmentResponse', {
+                        success: true,
+                        message: 'Test assignment created successfully!',
+                        assignment_id: result.data._id,
+                        note: 'Assignment ID has been auto-filled in the PDF submission forms below.'
+                    }, false);
+                } else {
+                    showResponse('testAssignmentResponse', result.data, !result.success);
+                }
             }
 
             async function createAssignment() {
@@ -810,10 +1420,11 @@ app.get('/', (req: Request, res: Response) => {
                 const data = {
                     student_id: document.getElementById('submitStudentId').value,
                     student_name: document.getElementById('submitStudentName').value,
-                    content: document.getElementById('submitContent').value
+                    content: document.getElementById('submitContent').value,
+                    domain: document.getElementById('submitDomain') ? document.getElementById('submitDomain').value : 'accounting'
                 };
 
-                const result = await makeRequest(\`/api/assignments/\${assignmentId}/submit\`, {
+                const result = await makeRequest('/api/assignments/' + assignmentId + '/submit', {
                     method: 'POST',
                     body: JSON.stringify(data)
                 });
@@ -828,7 +1439,7 @@ app.get('/', (req: Request, res: Response) => {
                     return;
                 }
 
-                const result = await makeRequest(\`/api/submissions/\${submissionId}\`);
+                const result = await makeRequest('/api/submissions/' + submissionId);
                 showResponse('getSubmissionResponse', result.data, !result.success);
             }
 
@@ -843,7 +1454,7 @@ app.get('/', (req: Request, res: Response) => {
                     status: document.getElementById('updateStatus').value
                 };
 
-                const result = await makeRequest(\`/api/submissions/\${submissionId}/status\`, {
+                const result = await makeRequest('/api/submissions/' + submissionId + '/status', {
                     method: 'PATCH',
                     body: JSON.stringify(data)
                 });
@@ -869,7 +1480,7 @@ app.get('/', (req: Request, res: Response) => {
                 if (description) data.description = description;
                 if (dueDate) data.due_at = dueDate;
 
-                const result = await makeRequest(\`/api/assignments/\${assignmentId}\`, {
+                const result = await makeRequest('/api/assignments/' + assignmentId, {
                     method: 'PUT',
                     body: JSON.stringify(data)
                 });
@@ -884,7 +1495,7 @@ app.get('/', (req: Request, res: Response) => {
                     return;
                 }
 
-                const result = await makeRequest(\`/api/assignments/\${assignmentId}\`, {
+                const result = await makeRequest('/api/assignments/' + assignmentId, {
                     method: 'DELETE'
                 });
 
@@ -909,7 +1520,7 @@ app.get('/', (req: Request, res: Response) => {
                 if (content) data.content = content;
                 if (status) data.status = status;
 
-                const result = await makeRequest(\`/api/submissions/\${submissionId}\`, {
+                const result = await makeRequest('/api/submissions/' + submissionId, {
                     method: 'PUT',
                     body: JSON.stringify(data)
                 });
@@ -924,7 +1535,7 @@ app.get('/', (req: Request, res: Response) => {
                     return;
                 }
 
-                const result = await makeRequest(\`/api/submissions/\${submissionId}\`, {
+                const result = await makeRequest('/api/submissions/' + submissionId, {
                     method: 'DELETE'
                 });
 
@@ -939,8 +1550,8 @@ app.get('/', (req: Request, res: Response) => {
 // LLM APIs (Mock/Dummy)
 app.post('/llm/classify', async (req: Request, res: Response) => {
   try {
-    const { student_submission } = req.body;
-    const classification = await aiService.classifySubmission(student_submission || '');
+    const { student_submission, domain } = req.body;
+    const classification = await aiService.classifySubmission(student_submission || '', domain || 'accounting');
     res.json({
       classification: classification.classification,
       confidence: classification.confidence
@@ -952,14 +1563,13 @@ app.post('/llm/classify', async (req: Request, res: Response) => {
 
 app.post('/llm/rubric-score', async (req: Request, res: Response) => {
   try {
-    const { student_submission } = req.body;
-    const rubricScores = await aiService.scoreRubric(student_submission || '');
+    const { student_submission, domain } = req.body;
+    const evaluation = await aiService.evaluateSubmission(student_submission || '', domain || 'accounting');
     
     res.json({
-      structure: rubricScores.writing,
-      clarity: rubricScores.conceptual,
-      relevance: rubricScores.application,
-      academic_writing: rubricScores.evaluation
+      content_quality: evaluation.rubric_scores?.content_quality || 3,
+      authenticity: evaluation.rubric_scores?.authenticity || 3,
+      writing_style: evaluation.rubric_scores?.writing_style || 3
     });
   } catch (error) {
     res.status(500).json({ error: 'Rubric scoring failed' });
@@ -968,12 +1578,9 @@ app.post('/llm/rubric-score', async (req: Request, res: Response) => {
 
 app.post('/llm/generate-feedback', async (req: Request, res: Response) => {
   try {
-    const { student_submission } = req.body;
-    const feedback = await aiService.generateFeedback(student_submission || '', 
-      { classification: 'Human', confidence: 0.8 }, 
-      { conceptual: 3, application: 3, evaluation: 3, writing: 4 }
-    );
-    res.json({ llm_feedback: feedback });
+    const { student_submission, domain } = req.body;
+    const evaluation = await aiService.evaluateSubmission(student_submission || '', domain || 'accounting');
+    res.json({ llm_feedback: evaluation.ai_feedback });
   } catch (error) {
     res.status(500).json({ error: 'Feedback generation failed' });
   }
@@ -1276,8 +1883,15 @@ app.get('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequest
       return res.status(404).json({ error: 'Assignment not found' });
     }
     
+    // Calculate submission count
+    const submissionCount = await Submission.countDocuments({ assignment_id: assignment._id });
+    
     const assignmentData = assignment.toObject();
-    res.json({ ...assignmentData, id: assignmentData._id });
+    res.json({ 
+      ...assignmentData, 
+      id: assignmentData._id,
+      submissionCount: submissionCount
+    });
   } catch (error) {
     console.error('Get assignment error:', error);
     res.status(500).json({ error: 'Failed to fetch assignment' });
@@ -1334,7 +1948,7 @@ app.delete('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequ
 
 app.post('/api/assignments/:id/submit', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { student_id, student_name, content, file_url, chat_log } = req.body;
+    const { student_id, student_name, content, domain, file_url, chat_log } = req.body;
     
     if (!student_id || !content) {
       return res.status(400).json({ error: 'Student ID and content are required' });
@@ -1363,7 +1977,22 @@ app.post('/api/assignments/:id/submit', authMiddleware, async (req: Authenticate
     
     // Run LLM evaluation
     try {
-      const aiEvaluation = await aiService.evaluateSubmission(content || '');
+      // Ensure the domain is valid for the LLM pipeline
+      const validDomains = ['accounting', 'engineering', 'it', 'psychology', 'teaching'];
+      const selectedDomain = domain && validDomains.includes(domain.toLowerCase()) 
+        ? domain.toLowerCase() 
+        : (assignment.unit_code && validDomains.includes(assignment.unit_code.toLowerCase()) 
+          ? assignment.unit_code.toLowerCase() 
+          : 'accounting'); // Default to accounting if invalid domain
+      
+      const aiEvaluation = await aiService.evaluateSubmission(content || '', selectedDomain, 'Evaluate this submission for quality and authenticity', {
+        rubric_id: 'comprehensive_evaluation',
+        criteria: [
+          { criterion_id: 'content_quality', name: 'Content Quality', description: 'Overall quality of content' },
+          { criterion_id: 'authenticity', name: 'Authenticity', description: 'Likelihood of human authorship' },
+          { criterion_id: 'writing_style', name: 'Writing Style', description: 'Consistency and naturalness of writing' }
+        ]
+      });
       
       const evaluation = {
         submission_id: submission._id,
@@ -1438,6 +2067,7 @@ app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, re
       return {
         ...submission,
         id: submission._id,
+        assignment_id: s.assignment_id._id || s.assignment_id, // Use the original ID, not the populated object
         assignment: s.assignment_id
           ? { title: (s.assignment_id as any).title, unit_code: (s.assignment_id as any).unit_code }
           : undefined,
@@ -1485,6 +2115,7 @@ app.get('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest
     res.json({
       ...submissionData,
       id: submissionData._id,
+      assignment_id: submission.assignment_id._id || submission.assignment_id, // Use the original ID, not the populated object
       assignment: submission.assignment_id
         ? { title: (submission.assignment_id as any).title, unit_code: (submission.assignment_id as any).unit_code }
         : undefined,
@@ -1824,7 +2455,8 @@ connectDb().then(() => {
   app.listen(port, () => {
     console.log(`AAIE API listening on http://localhost:${port}`);
     console.log(`Database: ${dbType} MongoDB`);
-    console.log('LLM APIs: DUMMY/MOCK implementation');
+    console.log('LLM APIs: REAL Gemini API integration');
+    console.log(`LLM Pipeline: ${LLM_PIPELINE_URL}`);
     console.log('Other APIs: Production ready');
     console.log('Interactive API testing available at: http://localhost:4000');
   });

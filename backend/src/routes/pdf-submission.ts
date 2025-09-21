@@ -10,6 +10,84 @@ const pdfProcessingService = new PDFProcessingService();
 const rubricEvaluationService = new RubricEvaluationService();
 const aiService = AIService.getInstance();
 
+// Helper function to format AI feedback
+function formatAIFeedback(feedback: any): string {
+  if (!feedback) return 'No feedback available.';
+  
+  // If it's already a string, return it
+  if (typeof feedback === 'string') {
+    try {
+      // Try to parse if it's a JSON string
+      const parsed = JSON.parse(feedback);
+      return formatFeedbackObject(parsed);
+    } catch {
+      // If not JSON, return as is
+      return feedback;
+    }
+  }
+  
+  // If it's an object, format it
+  if (typeof feedback === 'object') {
+    return formatFeedbackObject(feedback);
+  }
+  
+  return 'Feedback format not recognized.';
+}
+
+function formatFeedbackObject(feedback: any): string {
+  const parts: string[] = [];
+  
+  if (feedback.strengths && Array.isArray(feedback.strengths) && feedback.strengths.length > 0) {
+    parts.push(`**Strengths:**\n${feedback.strengths.map((s: string) => `• ${s}`).join('\n')}`);
+  }
+  
+  if (feedback.weaknesses && Array.isArray(feedback.weaknesses) && feedback.weaknesses.length > 0) {
+    parts.push(`**Areas for Improvement:**\n${feedback.weaknesses.map((w: string) => `• ${w}`).join('\n')}`);
+  }
+  
+  if (feedback.next_steps && Array.isArray(feedback.next_steps) && feedback.next_steps.length > 0) {
+    parts.push(`**Recommendations:**\n${feedback.next_steps.map((n: string) => `• ${n}`).join('\n')}`);
+  }
+  
+  if (feedback.improvement_areas && Array.isArray(feedback.improvement_areas) && feedback.improvement_areas.length > 0) {
+    parts.push(`**Focus Areas:**\n${feedback.improvement_areas.map((i: string) => `• ${i}`).join('\n')}`);
+  }
+  
+  return parts.length > 0 ? parts.join('\n\n') : 'No specific feedback available.';
+}
+
+function extractAnalysisFromFeedback(feedback: any): any {
+  if (!feedback) {
+    return {
+      strengths: ['Submission analyzed with AI-powered evaluation'],
+      weaknesses: [],
+      improvement_areas: ['Review AI feedback for specific recommendations'],
+      next_steps: ['Consider the AI classification and feedback for assessment']
+    };
+  }
+  
+  let feedbackObj = feedback;
+  if (typeof feedback === 'string') {
+    try {
+      feedbackObj = JSON.parse(feedback);
+    } catch {
+      return {
+        strengths: ['Submission analyzed with AI-powered evaluation'],
+        weaknesses: [],
+        improvement_areas: ['Review AI feedback for specific recommendations'],
+        next_steps: ['Consider the AI classification and feedback for assessment']
+      };
+    }
+  }
+  
+  return {
+    strengths: feedbackObj.strengths || ['Submission analyzed with AI-powered evaluation'],
+    weaknesses: feedbackObj.weaknesses || [],
+    improvement_areas: feedbackObj.improvement_areas || feedbackObj.weaknesses || ['Review AI feedback for specific recommendations'],
+    next_steps: feedbackObj.next_steps || ['Consider the AI classification and feedback for assessment']
+  };
+}
+
 // Get models after they're defined in server.ts
 let Submission: any;
 let Evaluation: any;
@@ -31,7 +109,7 @@ router.use(devAuth);
  */
 router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'), async (req, res) => {
   try {
-    const { assignmentId, student_id, student_name } = req.body;
+    const { assignmentId, student_id, student_name, domain } = req.body;
     const file = req.file;
 
     if (!file) {
@@ -71,25 +149,37 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
       });
     }
 
-    // For regular assignments, do simple LLM classification without rubric evaluation
-    const llmClassification = await aiService.classifySubmission(pdfResult.text);
+    // For regular assignments, do LLM classification using real LLM pipeline
+    // Ensure the domain is valid for the LLM pipeline
+    const validDomains = ['accounting', 'engineering', 'it', 'psychology', 'teaching'];
+    const selectedDomain = domain && validDomains.includes(domain.toLowerCase()) 
+      ? domain.toLowerCase() 
+      : (assignment.unit_code && validDomains.includes(assignment.unit_code.toLowerCase()) 
+        ? assignment.unit_code.toLowerCase() 
+        : 'accounting'); // Default to accounting if invalid domain
     
-    // Create a simplified evaluation result for regular assignments
+    // Use full LLM evaluation pipeline for comprehensive analysis
+    const llmEvaluation = await aiService.evaluateSubmission(pdfResult.text, selectedDomain, 'Evaluate this submission for quality and authenticity', {
+      rubric_id: 'comprehensive_evaluation',
+      criteria: [
+        { criterion_id: 'content_quality', name: 'Content Quality', description: 'Overall quality of content' },
+        { criterion_id: 'authenticity', name: 'Authenticity', description: 'Likelihood of human authorship' },
+        { criterion_id: 'writing_style', name: 'Writing Style', description: 'Consistency and naturalness of writing' }
+      ]
+    });
+    
+    // Create comprehensive evaluation result
     const evaluation = {
       assignment_id: assignment._id.toString(),
-      domain: assignment.unit_code || 'General',
-      rubric_id: 'regular_assignment',
-      criterion_scores: {},
-      overall_score: 0,
-      overall_level: 'average' as const,
-      rubric_feedback: 'This is a regular assignment submission. No rubric evaluation available.',
-      llm_classification: llmClassification,
-      combined_analysis: {
-        strengths: ['Submission received and processed'],
-        weaknesses: ['No rubric evaluation available for regular assignments'],
-        improvement_areas: ['Consider using rubric-based assignments for detailed evaluation'],
-        next_steps: ['Review submission manually']
-      }
+      domain: selectedDomain,
+      rubric_id: 'comprehensive_evaluation',
+      criterion_scores: llmEvaluation.rubric_scores || {},
+      overall_score: Object.values(llmEvaluation.rubric_scores || {}).length > 0 ? 
+        Object.values(llmEvaluation.rubric_scores).reduce((sum: number, score: any) => sum + (typeof score === 'number' ? score : 3), 0) / Object.values(llmEvaluation.rubric_scores).length : 3,
+      overall_level: 'good' as const,
+      rubric_feedback: formatAIFeedback(llmEvaluation.ai_feedback) || 'Comprehensive evaluation completed using LLM analysis.',
+      llm_classification: llmEvaluation.classification,
+      combined_analysis: extractAnalysisFromFeedback(llmEvaluation.ai_feedback)
     };
 
     // Create a submission record in the database
@@ -175,7 +265,7 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
  */
 router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().single('pdf'), async (req, res) => {
   try {
-    const { assignmentId, student_id, student_name } = req.body;
+    const { assignmentId, student_id, student_name, domain } = req.body;
     const file = req.file;
 
     if (!file) {
@@ -213,25 +303,37 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
       });
     }
 
-    // For regular assignments, do simple LLM classification without rubric evaluation
-    const llmClassification = await aiService.classifySubmission(pdfResult.text);
+    // For regular assignments, do LLM classification using real LLM pipeline
+    // Ensure the domain is valid for the LLM pipeline
+    const validDomains = ['accounting', 'engineering', 'it', 'psychology', 'teaching'];
+    const selectedDomain = domain && validDomains.includes(domain.toLowerCase()) 
+      ? domain.toLowerCase() 
+      : (assignment.unit_code && validDomains.includes(assignment.unit_code.toLowerCase()) 
+        ? assignment.unit_code.toLowerCase() 
+        : 'accounting'); // Default to accounting if invalid domain
     
-    // Create a simplified evaluation result for regular assignments
+    // Use full LLM evaluation pipeline for comprehensive analysis
+    const llmEvaluation = await aiService.evaluateSubmission(pdfResult.text, selectedDomain, 'Evaluate this submission for quality and authenticity', {
+      rubric_id: 'comprehensive_evaluation',
+      criteria: [
+        { criterion_id: 'content_quality', name: 'Content Quality', description: 'Overall quality of content' },
+        { criterion_id: 'authenticity', name: 'Authenticity', description: 'Likelihood of human authorship' },
+        { criterion_id: 'writing_style', name: 'Writing Style', description: 'Consistency and naturalness of writing' }
+      ]
+    });
+    
+    // Create comprehensive evaluation result
     const evaluation = {
       assignment_id: assignment._id.toString(),
-      domain: assignment.unit_code || 'General',
-      rubric_id: 'regular_assignment',
-      criterion_scores: {},
-      overall_score: 0,
-      overall_level: 'average' as const,
-      rubric_feedback: 'This is a regular assignment submission. No rubric evaluation available.',
-      llm_classification: llmClassification,
-      combined_analysis: {
-        strengths: ['Submission received and processed'],
-        weaknesses: ['No rubric evaluation available for regular assignments'],
-        improvement_areas: ['Consider using rubric-based assignments for detailed evaluation'],
-        next_steps: ['Review submission manually']
-      }
+      domain: selectedDomain,
+      rubric_id: 'comprehensive_evaluation',
+      criterion_scores: llmEvaluation.rubric_scores || {},
+      overall_score: Object.values(llmEvaluation.rubric_scores || {}).length > 0 ? 
+        Object.values(llmEvaluation.rubric_scores).reduce((sum: number, score: any) => sum + (typeof score === 'number' ? score : 3), 0) / Object.values(llmEvaluation.rubric_scores).length : 3,
+      overall_level: 'good' as const,
+      rubric_feedback: formatAIFeedback(llmEvaluation.ai_feedback) || 'Comprehensive evaluation completed using LLM analysis.',
+      llm_classification: llmEvaluation.classification,
+      combined_analysis: extractAnalysisFromFeedback(llmEvaluation.ai_feedback)
     };
 
     // Create a submission record in the database

@@ -47,8 +47,8 @@ export class RubricEvaluationService {
       // Step 1: Evaluate against rubric criteria
       const rubricScores = await this.evaluateRubricCriteria(submission, assignment);
       
-      // Step 2: Get LLM classification
-      const llmClassification = await this.aiService.classifySubmission(submission);
+      // Step 2: Get LLM classification using real LLM pipeline
+      const llmClassification = await this.aiService.classifySubmission(submission, assignment.domain);
       
       // Step 3: Generate combined analysis
       const combinedAnalysis = await this.generateCombinedAnalysis(
