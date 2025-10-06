@@ -1,0 +1,3 @@
+Primary DB connection failed, falling back to in-memory. Reason: connect ECONNREFUSED ::1:27017, connect ECONNREFUSED 127.0.0.1:27017
+Connected to in-memory MongoDB
+API listening on http://localhost:4000
