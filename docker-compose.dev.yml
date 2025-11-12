@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # Frontend Service - Development mode
+  frontend-dev:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:4000
+      - VITE_LLM_API_URL=http://localhost:8000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - aaie-network
+    command: npm run dev
+
+  # Backend Service - Development mode
+  backend-dev:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=development
+      - PORT=4000
+      - MONGODB_URI=mongodb://mongodb:27017/aaie_technical
+      - AI_SERVICE_URL=http://llm-pipeline:8000
+      - USE_IN_MEMORY_DB=false
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+      - ./backend/uploads:/app/uploads
+    depends_on:
+      - mongodb
+      - llm-pipeline
+    networks:
+      - aaie-network
+    command: npm run dev
+
+  # LLM Pipeline Service - Development mode
+  llm-pipeline-dev:
+    build:
+      context: ./llm-eval-pipeline_updated
+      dockerfile: Dockerfile.dev
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONPATH=/app
+    volumes:
+      - ./llm-eval-pipeline_updated:/app
+    networks:
+      - aaie-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    ports:
+      - "27017:27017"
+    environment:
+      - MONGO_INITDB_DATABASE=aaie_technical
+    volumes:
+      - mongodb-data:/data/db
+    networks:
+      - aaie-network
+
+volumes:
+  mongodb-data:
+    driver: local
+
+networks:
+  aaie-network:
+    driver: bridge
