@@ -1,0 +1,102 @@
+services:
+  # Frontend Service - React + Vite
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:4000
+      - VITE_LLM_API_URL=http://localhost:8000
+    depends_on:
+      - backend
+      - llm-pipeline
+    networks:
+      - aaie-network
+    restart: unless-stopped
+
+  # Backend Service - Node.js + Express
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=production
+      - PORT=4000
+      - MONGODB_URI=mongodb://mongodb:27017/aaie_technical
+      - AI_SERVICE_URL=http://llm-pipeline:8000
+      - LLM_PIPELINE_URL=http://llm-pipeline:8000
+      - USE_IN_MEMORY_DB=false
+    depends_on:
+      - mongodb
+      - llm-pipeline
+    volumes:
+      - backend-uploads:/app/uploads
+    networks:
+      - aaie-network
+    restart: unless-stopped
+
+  # LLM Pipeline Service - Python + FastAPI
+  llm-pipeline:
+    build:
+      context: ./llm-eval-pipeline_updated
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONPATH=/app
+      - MOCK=0
+      - DATA_DIR=/app/data
+      - GEMINI_API_KEY=AIzaSyBmDzYjCDn01yI4jvwxvh6dXvMENUVYd7g
+      - GEMINI_MODEL=gemini-1.5-pro
+      - TEMPERATURE=0.2
+      - MAX_OUTPUT_TOKENS=1024
+    volumes:
+      - ./llm-eval-pipeline_updated/app/data:/app/data
+    networks:
+      - aaie-network
+    restart: unless-stopped
+
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    ports:
+      - "27017:27017"
+    environment:
+      - MONGO_INITDB_DATABASE=aaie_technical
+    volumes:
+      - mongodb-data:/data/db
+    networks:
+      - aaie-network
+    restart: unless-stopped
+
+  # Nginx Reverse Proxy (Optional)
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+      - llm-pipeline
+    networks:
+      - aaie-network
+    restart: unless-stopped
+
+volumes:
+  mongodb-data:
+    driver: local
+  backend-uploads:
+    driver: local
+  llm-data:
+    driver: local
+
+networks:
+  aaie-network:
+    driver: bridge
