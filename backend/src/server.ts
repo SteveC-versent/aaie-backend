@@ -1,6 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
-import mongoose, { Document, Schema } from 'mongoose';
+import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import dotenv from 'dotenv';
@@ -8,13 +8,14 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { AIService } from './ai-service.js';
+import logger from './utils/logger.js';
 
 // Load environment variables
 dotenv.config();
 
 // LLM Pipeline Configuration
 const LLM_PIPELINE_URL = process.env.LLM_PIPELINE_URL || 'http://localhost:8000';
-console.log(`LLM Pipeline URL: ${LLM_PIPELINE_URL}`);
+logger.info(`LLM Pipeline URL: ${LLM_PIPELINE_URL}`);
 
 const app = express();
 app.use(cors());
@@ -37,12 +38,15 @@ const storage = multer.diskStorage({
   }
 });
 
-const fileFilter = (req: any, file: any, cb: any) => {
+const fileFilter = (req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback): void => {
   // Allow only image files
   if (file.mimetype.startsWith('image/')) {
     cb(null, true);
   } else {
-    cb(new Error('Only image files are allowed!'), false);
+    // Reject non-image files (provide false to indicate rejection).
+    // Some multer type definitions are strict about the error parameter,
+    // so pass `null` for the error and `false` for accept to avoid type errors.
+    cb(null, false);
   }
 };
 
@@ -50,7 +54,7 @@ const upload = multer({
   storage: storage,
   fileFilter: fileFilter,
   limits: {
-    fileSize: 5 * 1024 * 1024 // 5MB limit
+    fileSize: 5 * 1024 * 1024, // 5MB limit
   }
 });
 
@@ -61,192 +65,36 @@ app.use('/uploads', express.static(uploadsDir));
 const tokens = new Map<string, { userId: string; role: string; email: string }>();
 
 // Type definitions
-interface UserDocument extends Document {
-  email: string;
-  password: string;
-  name: string;
-  role: 'educator' | 'admin';
-  institution?: string;
-  profile_picture?: string;
-  profile_image?: string;
-  isActive: boolean;
-  lastLogin?: Date;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface AssignmentDocument extends Document {
-  title: string;
-  unit_code: string;
-  description?: string;
-  due_at: Date;
-  owner_id: mongoose.Types.ObjectId;
-  prompt_text?: string;
-  rubric_criteria?: any;
-  isPublished: boolean;
-  maxSubmissions: number;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface SubmissionDocument extends Document {
-  assignment_id: mongoose.Types.ObjectId;
-  student_id: string;
-  student_name?: string;
-  content?: string;
-  file_url?: string;
-  status: 'draft' | 'submitted' | 'reviewed' | 'needs_followup' | 'archived';
-  chat_log?: string;
-  prompt_text?: string;
-  submitted_at?: Date;
-  reviewed_at?: Date;
-  reviewed_by?: mongoose.Types.ObjectId;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface EvaluationDocument extends Document {
-  submission_id: mongoose.Types.ObjectId;
-  classification: 'Human' | 'AI' | 'Hybrid';
-  confidence: number;
-  rubric_scores: any;
-  llm_feedback?: string;
-  teacher_notes?: string;
-  evaluation_history: Array<{
-    timestamp: Date;
-    classification: string;
-    confidence: number;
-    rubric_scores: any;
-    llm_feedback?: string;
-    teacher_notes?: string;
-  }>;
-  published_at?: Date;
-  evaluated_by?: mongoose.Types.ObjectId;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface FileDocument extends Document {
-  filename: string;
-  original_name: string;
-  mime_type: string;
-  size: number;
-  uploaded_by: mongoose.Types.ObjectId;
-  assignment_id?: mongoose.Types.ObjectId;
-  submission_id?: mongoose.Types.ObjectId;
-  file_path: string;
-  isPublic: boolean;
-  download_count: number;
-  created_at: Date;
-  updated_at: Date;
-}
+import { User, Assignment, Submission, Evaluation, File } from './models/v1';
 
 interface AuthenticatedRequest extends Request {
   user?: { userId: string; role: string; email: string };
 }
-
+    
 // Connect to MongoDB
 async function connectDb(): Promise<void> {
   try {
     const useInMemory = process.env.USE_IN_MEMORY_DB === 'true';
     
-    if (useInMemory) {
+      if (useInMemory) {
       // Use in-memory database for development/testing
       const memoryServer = await MongoMemoryServer.create();
       const memUri = memoryServer.getUri();
       await mongoose.connect(memUri);
-      console.log('Connected to in-memory MongoDB');
+      logger.info('Connected to in-memory MongoDB');
     } else {
       // Use real MongoDB database
       const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/aaie';
       await mongoose.connect(mongoUri);
-      console.log(`Connected to MongoDB at ${mongoUri}`);
+      logger.info(`Connected to MongoDB at ${mongoUri}`);
     }
   } catch (err) {
-    console.error('DB connection failed:', (err as Error).message);
+    logger.error('DB connection failed:', (err as Error).message);
     process.exit(1);
   }
 }
 
-// Models
-const UserSchema = new Schema({
-  email: { type: String, required: true, unique: true, lowercase: true },
-  password: { type: String, required: true },
-  name: { type: String, required: true, trim: true },
-  role: { type: String, enum: ['educator', 'admin'], default: 'educator' },
-  institution: { type: String, trim: true },
-  profile_picture: { type: String },
-  profile_image: { type: String },
-  isActive: { type: Boolean, default: true },
-  lastLogin: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const AssignmentSchema = new Schema({
-  title: { type: String, required: true, trim: true },
-  unit_code: { type: String, required: true, trim: true },
-  description: { type: String, trim: true },
-  due_at: { type: Date, required: true },
-  owner_id: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  prompt_text: { type: String, trim: true },
-  rubric_criteria: { type: Object },
-  isPublished: { type: Boolean, default: false },
-  maxSubmissions: { type: Number, default: 1 },
-  status: { type: String, enum: ['active', 'closed'], default: 'active' },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const SubmissionSchema = new Schema({
-  assignment_id: { type: Schema.Types.ObjectId, ref: 'Assignment', required: true },
-  student_id: { type: String, required: true, trim: true },
-  student_name: { type: String, trim: true },
-  content: { type: String },
-  file_url: { type: String },
-  status: { type: String, enum: ['draft', 'submitted', 'reviewed', 'needs_followup', 'archived'], default: 'draft' },
-  chat_log: { type: String },
-  prompt_text: { type: String },
-  submitted_at: { type: Date },
-  reviewed_at: { type: Date },
-  reviewed_by: { type: Schema.Types.ObjectId, ref: 'User' },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const EvaluationSchema = new Schema({
-  submission_id: { type: Schema.Types.ObjectId, ref: 'Submission', required: true, unique: true },
-  classification: { type: String, enum: ['Human', 'AI', 'Hybrid'], required: true },
-  confidence: { type: Number, required: true, min: 0, max: 1 },
-  rubric_scores: { type: Object, default: {} },
-  llm_feedback: { type: String },
-  teacher_notes: { type: String },
-  evaluation_history: [{ 
-    timestamp: { type: Date, default: Date.now },
-    classification: String,
-    confidence: Number,
-    rubric_scores: Object,
-    llm_feedback: String,
-    teacher_notes: String
-  }],
-  published_at: { type: Date },
-  evaluated_by: { type: Schema.Types.ObjectId, ref: 'User' },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const FileSchema = new Schema({
-  filename: { type: String, required: true },
-  original_name: { type: String, required: true },
-  mime_type: { type: String, required: true },
-  size: { type: Number, required: true },
-  uploaded_by: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  assignment_id: { type: Schema.Types.ObjectId, ref: 'Assignment' },
-  submission_id: { type: Schema.Types.ObjectId, ref: 'Submission' },
-  file_path: { type: String, required: true },
-  isPublic: { type: Boolean, default: false },
-  download_count: { type: Number, default: 0 },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const User = mongoose.model<UserDocument>('User', UserSchema);
-const Assignment = mongoose.model<AssignmentDocument>('Assignment', AssignmentSchema);
-const Submission = mongoose.model<SubmissionDocument>('Submission', SubmissionSchema);
-const Evaluation = mongoose.model<EvaluationDocument>('Evaluation', EvaluationSchema);
-const File = mongoose.model<FileDocument>('File', FileSchema);
-
-// Models will be initialized after routes are imported
+// Models loaded from `models/v1`
 
 // Mock AI Service - DISABLED (using real AIService now)
 /* class MockAIService {
@@ -335,7 +183,7 @@ const File = mongoose.model<FileDocument>('File', FileSchema);
 } */
 
 const aiService = AIService.getInstance();
-
+    
 // Middleware
 const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
   const token = req.header('Authorization')?.replace('Bearer ', '');
@@ -366,7 +214,7 @@ const adminMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFun
 app.get('/health', (req: Request, res: Response) => {
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'in-memory' : 'persistent';
   res.json({
-    ok: true,
+      ok: true,
     timestamp: new Date().toISOString(),
     environment: dbType,
     llmService: 'real-gemini-api',
@@ -1084,7 +932,7 @@ app.get('/', (req: Request, res: Response) => {
                                ' of ' + Object.keys(results.tests).length + ' tests passed';
                 
                 alert('Integration Test Complete!\\n\\n' + summary + '\\n\\nCheck console for detailed results.');
-                console.log('Integration Test Results:', results);
+                logger.info('Integration Test Results:', results);
             }
 
             async function makeRequest(url, options = {}) {
@@ -1556,7 +1404,7 @@ app.post('/llm/classify', async (req: Request, res: Response) => {
       classification: classification.classification,
       confidence: classification.confidence
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Classification failed' });
   }
 });
@@ -1571,7 +1419,7 @@ app.post('/llm/rubric-score', async (req: Request, res: Response) => {
       authenticity: evaluation.rubric_scores?.authenticity || 3,
       writing_style: evaluation.rubric_scores?.writing_style || 3
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Rubric scoring failed' });
   }
 });
@@ -1581,7 +1429,7 @@ app.post('/llm/generate-feedback', async (req: Request, res: Response) => {
     const { student_submission, domain } = req.body;
     const evaluation = await aiService.evaluateSubmission(student_submission || '', domain || 'accounting');
     res.json({ llm_feedback: evaluation.ai_feedback });
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Feedback generation failed' });
   }
 });
@@ -1616,13 +1464,14 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
     });
     
     const token = Math.random().toString(36).substring(2) + Date.now().toString(36);
-    tokens.set(token, { userId: (user as any)._id.toString(), role: user.role, email: user.email });
+    const userId = String((user as unknown as { _id?: unknown })._id ?? '');
+    tokens.set(token, { userId, role: user.role, email: user.email });
     
     res.status(201).json({
       token,
       role: user.role,
       user: {
-        id: (user as any)._id,
+        id: String((user as unknown as { _id?: unknown })._id ?? ''),
         email: user.email,
         name: user.name,
         role: user.role,
@@ -1633,7 +1482,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
-    console.error('Registration error:', error);
+    logger.error('Registration error:', error);
     res.status(500).json({ error: 'Registration failed' });
   }
 });
@@ -1661,13 +1510,14 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
     await user.save();
     
     const token = Math.random().toString(36).substring(2) + Date.now().toString(36);
-    tokens.set(token, { userId: (user as any)._id.toString(), role: user.role, email: user.email });
+    const userId = String((user as unknown as { _id?: unknown })._id ?? '');
+    tokens.set(token, { userId, role: user.role, email: user.email });
     
     res.json({
       token,
       role: user.role,
       user: {
-        id: (user as any)._id,
+        id: userId,
         email: user.email,
         name: user.name,
         role: user.role,
@@ -1678,7 +1528,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
-    console.error('Login error:', error);
+    logger.error('Login error:', error);
     res.status(500).json({ error: 'Login failed' });
   }
 });
@@ -1701,7 +1551,7 @@ app.get('/api/auth/me', authMiddleware, async (req: AuthenticatedRequest, res: R
       lastLogin: user.lastLogin
     });
   } catch (error) {
-    console.error('Get user error:', error);
+    logger.error('Get user error:', error);
     res.status(500).json({ error: 'Failed to get user details' });
   }
 });
@@ -1741,7 +1591,7 @@ app.post('/api/auth/profile/upload-image', authMiddleware, upload.single('profil
       }
     });
   } catch (error) {
-    console.error('Upload profile image error:', error);
+    logger.error('Upload profile image error:', error);
     res.status(500).json({ error: 'Failed to upload profile image' });
   }
 });
@@ -1756,7 +1606,7 @@ app.put('/api/auth/profile', authMiddleware, async (req: AuthenticatedRequest, r
     }
     
     // Only allow updating name, institution, email, and profile_picture, role can only be changed by admins
-    const updateData: any = {
+    const updateData: Record<string, unknown> = {
       name: name.trim(),
     };
     
@@ -1809,7 +1659,7 @@ app.put('/api/auth/profile', authMiddleware, async (req: AuthenticatedRequest, r
       lastLogin: user.lastLogin
     });
   } catch (error) {
-    console.error('Update profile error:', error);
+    logger.error('Update profile error:', error);
     res.status(500).json({ error: 'Failed to update profile' });
   }
 });
@@ -1824,6 +1674,12 @@ app.post('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, r
     }
     
     const assignment = await Assignment.create({
+      // Map frontend v1 fields into canonical required fields
+      domain: title ?? '',
+      prompt: prompt_text ?? title ?? '',
+      rubric: rubric_criteria ?? { rubric_id: 'default_rubric', criteria: [] },
+      createdBy: req.user!.userId,
+      // preserve existing UI/server fields
       title,
       unit_code,
       description,
@@ -1836,7 +1692,7 @@ app.post('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, r
     const assignmentData = assignment.toObject();
     res.status(201).json({ ...assignmentData, id: assignmentData._id });
   } catch (error) {
-    console.error('Create assignment error:', error);
+    logger.error('Create assignment error:', error);
     res.status(500).json({ error: 'Failed to create assignment' });
   }
 });
@@ -1846,7 +1702,7 @@ app.get('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, re
     const { status } = req.query;
     
     // Build filter object
-    const filter: any = { owner_id: req.user!.userId };
+    const filter: Record<string, unknown> = { owner_id: req.user!.userId };
     if (status) {
       filter.status = status;
     }
@@ -1866,7 +1722,7 @@ app.get('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, re
     
     res.json(withCounts);
   } catch (error) {
-    console.error('Get assignments error:', error);
+    logger.error('Get assignments error:', error);
     res.status(500).json({ error: 'Failed to fetch assignments' });
   }
 });
@@ -1893,7 +1749,7 @@ app.get('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequest
       submissionCount: submissionCount
     });
   } catch (error) {
-    console.error('Get assignment error:', error);
+    logger.error('Get assignment error:', error);
     res.status(500).json({ error: 'Failed to fetch assignment' });
   }
 });
@@ -1914,7 +1770,7 @@ app.put('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequest
     const assignmentData = assignment.toObject();
     res.json({ ...assignmentData, id: assignmentData._id });
   } catch (error) {
-    console.error('Update assignment error:', error);
+    logger.error('Update assignment error:', error);
     res.status(500).json({ error: 'Failed to update assignment' });
   }
 });
@@ -1941,7 +1797,7 @@ app.delete('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequ
     
     res.status(204).end();
   } catch (error) {
-    console.error('Delete assignment error:', error);
+    logger.error('Delete assignment error:', error);
     res.status(500).json({ error: 'Failed to delete assignment' });
   }
 });
@@ -2012,7 +1868,7 @@ app.post('/api/assignments/:id/submit', authMiddleware, async (req: Authenticate
       
       await Evaluation.create(evaluation);
     } catch (error) {
-      console.error('LLM evaluation failed:', error);
+      logger.error('LLM evaluation failed:', error);
       await Evaluation.create({
         submission_id: submission._id,
         classification: 'Human',
@@ -2027,7 +1883,7 @@ app.post('/api/assignments/:id/submit', authMiddleware, async (req: Authenticate
     const submissionData = submission.toObject();
     res.status(201).json({ ...submissionData, id: submissionData._id });
   } catch (error) {
-    console.error('Submit assignment error:', error);
+    logger.error('Submit assignment error:', error);
     res.status(500).json({ error: 'Failed to submit assignment' });
   }
 });
@@ -2040,7 +1896,7 @@ app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, re
     
     // Check if assignment filter is provided
     const assignmentFilter = req.query.assignment as string;
-    let queryFilter: any = { assignment_id: { $in: assignmentIds } };
+    let queryFilter: Record<string, unknown> = { assignment_id: { $in: assignmentIds } };
     
     // If assignment filter is provided, filter by specific assignment
     if (assignmentFilter) {
@@ -2068,9 +1924,10 @@ app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, re
         ...submission,
         id: submission._id,
         assignment_id: s.assignment_id._id || s.assignment_id, // Use the original ID, not the populated object
-        assignment: s.assignment_id
-          ? { title: (s.assignment_id as any).title, unit_code: (s.assignment_id as any).unit_code }
-          : undefined,
+        assignment: ((): { title: string; unit_code: string } | undefined => {
+          const a = s.assignment_id as unknown as Record<string, unknown> | undefined;
+          return a ? { title: String(a.title ?? ''), unit_code: String(a.unit_code ?? '') } : undefined;
+        })(),
         evaluation: evalDoc
           ? {
               classification: evalDoc.classification,
@@ -2086,7 +1943,7 @@ app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, re
     
     res.json(result);
   } catch (error) {
-    console.error('Get submissions error:', error);
+    logger.error('Get submissions error:', error);
     res.status(500).json({ error: 'Failed to fetch submissions' });
   }
 });
@@ -2116,9 +1973,10 @@ app.get('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest
       ...submissionData,
       id: submissionData._id,
       assignment_id: submission.assignment_id._id || submission.assignment_id, // Use the original ID, not the populated object
-      assignment: submission.assignment_id
-        ? { title: (submission.assignment_id as any).title, unit_code: (submission.assignment_id as any).unit_code }
-        : undefined,
+      assignment: ((): { title: string; unit_code: string } | undefined => {
+        const a = submission.assignment_id as unknown as Record<string, unknown> | undefined;
+        return a ? { title: String(a.title ?? ''), unit_code: String(a.unit_code ?? '') } : undefined;
+      })(),
       evaluation: evaluation ? {
         classification: evaluation.classification,
         confidence: evaluation.confidence,
@@ -2129,7 +1987,7 @@ app.get('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest
       } : null
     });
   } catch (error) {
-    console.error('Get submission error:', error);
+    logger.error('Get submission error:', error);
     res.status(500).json({ error: 'Failed to fetch submission' });
   }
 });
@@ -2198,7 +2056,7 @@ app.patch('/api/submissions/:id/status', authMiddleware, async (req: Authenticat
       }
     });
   } catch (error) {
-    console.error('Update status error:', error);
+    logger.error('Update status error:', error);
     res.status(500).json({ error: 'Failed to update status' });
   }
 });
@@ -2260,7 +2118,7 @@ app.patch('/api/submissions/:id/ai-feedback', authMiddleware, async (req: Authen
       evaluation_history: evaluationData.evaluation_history
     });
   } catch (error) {
-    console.error('Update AI feedback error:', error);
+    logger.error('Update AI feedback error:', error);
     res.status(500).json({ error: 'Failed to update AI feedback' });
   }
 });
@@ -2285,7 +2143,7 @@ app.put('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest
     
     // Update submission fields
     const allowedFields = ['student_id', 'student_name', 'content', 'file_url', 'chat_log', 'status'];
-    const updateData: any = {};
+    const updateData: Record<string, unknown> = {};
     
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
@@ -2311,7 +2169,7 @@ app.put('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest
     const submissionData = updatedSubmission!.toObject();
     res.json({ ...submissionData, id: submissionData._id });
   } catch (error) {
-    console.error('Update submission error:', error);
+    logger.error('Update submission error:', error);
     res.status(500).json({ error: 'Failed to update submission' });
   }
 });
@@ -2340,7 +2198,7 @@ app.delete('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequ
     
     res.status(204).end();
   } catch (error) {
-    console.error('Delete submission error:', error);
+    logger.error('Delete submission error:', error);
     res.status(500).json({ error: 'Failed to delete submission' });
   }
 });
@@ -2359,7 +2217,7 @@ app.get('/api/users', authMiddleware, adminMiddleware, async (req: Authenticated
       created_at: user.created_at
     })));
   } catch (error) {
-    console.error('Get users error:', error);
+    logger.error('Get users error:', error);
     res.status(500).json({ error: 'Failed to fetch users' });
   }
 });
@@ -2381,7 +2239,7 @@ app.get('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authentic
       created_at: user.created_at
     });
   } catch (error) {
-    console.error('Get user error:', error);
+    logger.error('Get user error:', error);
     res.status(500).json({ error: 'Failed to fetch user' });
   }
 });
@@ -2390,7 +2248,7 @@ app.put('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authentic
   try {
     const { name, email, role, institution } = req.body;
     
-    const updateData: any = {};
+    const updateData: Record<string, unknown> = {};
     if (name) updateData.name = name;
     if (email) updateData.email = email;
     if (role) updateData.role = role;
@@ -2416,7 +2274,7 @@ app.put('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authentic
       created_at: user.created_at
     });
   } catch (error) {
-    console.error('Update user error:', error);
+    logger.error('Update user error:', error);
     res.status(500).json({ error: 'Failed to update user' });
   }
 });
@@ -2430,7 +2288,7 @@ app.delete('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authen
     
     res.json({ message: 'User deleted successfully' });
   } catch (error) {
-    console.error('Delete user error:', error);
+    logger.error('Delete user error:', error);
     res.status(500).json({ error: 'Failed to delete user' });
   }
 });
@@ -2453,14 +2311,14 @@ const port = process.env.PORT || 4000;
 connectDb().then(() => {
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'IN-MEMORY' : 'PERSISTENT';
   app.listen(port, () => {
-    console.log(`AAIE API listening on http://localhost:${port}`);
-    console.log(`Database: ${dbType} MongoDB`);
-    console.log('LLM APIs: REAL Gemini API integration');
-    console.log(`LLM Pipeline: ${LLM_PIPELINE_URL}`);
-    console.log('Other APIs: Production ready');
-    console.log('Interactive API testing available at: http://localhost:4000');
+    logger.info(`AAIE API listening on http://localhost:${port}`);
+    logger.info(`Database: ${dbType} MongoDB`);
+    logger.info('LLM APIs: REAL Gemini API integration');
+    logger.info(`LLM Pipeline: ${LLM_PIPELINE_URL}`);
+    logger.info('Other APIs: Production ready');
+    logger.info('Interactive API testing available at: http://localhost:4000');
   });
 }).catch((err) => {
-  console.error('Failed to start server', err);
+  logger.error('Failed to start server', err);
   process.exit(1);
 });

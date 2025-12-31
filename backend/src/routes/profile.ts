@@ -21,7 +21,8 @@ const Profile =
 
 /** GET /api/profile  -> create-if-missing (same as server.ts) */
 router.get("/", async (req, res) => {
-  const userId = (req as any).userId;
+  const r = req as unknown as { userId?: string };
+  const userId = r.userId;
   let profile = await Profile.findOne({ user_id: userId });
   if (!profile) {
     profile = await Profile.create({ user_id: userId, name: "New User", role: "educator" });
@@ -31,7 +32,8 @@ router.get("/", async (req, res) => {
 
 /** PUT /api/profile  -> update (same as server.ts) */
 router.put("/", async (req, res) => {
-  const userId = (req as any).userId;
+  const r = req as unknown as { userId?: string };
+  const userId = r.userId;
   const updated = await Profile.findOneAndUpdate({ user_id: userId }, req.body, {
     new: true,
     upsert: true,

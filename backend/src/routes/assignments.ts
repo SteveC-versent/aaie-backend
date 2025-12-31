@@ -1,9 +1,9 @@
 import express from 'express';
-import { AssignmentService } from '../services/assignment-service.js';
 import { devAuth } from '../middleware/auth.js';
+import logger from '../utils/logger.js';
+import * as assignmentsController from '../controllers/assignments-controller.js';
 
 const router = express.Router();
-const assignmentService = new AssignmentService();
 
 // Middleware for all assignment routes
 router.use(devAuth);
@@ -14,16 +14,9 @@ router.use(devAuth);
  */
 router.post('/load-from-json', async (req, res) => {
   try {
-    const result = await assignmentService.loadAssignmentsFromJSON();
-    
-    res.json({
-      success: true,
-      message: `Successfully loaded ${result.loaded} assignments`,
-      loaded: result.loaded,
-      errors: result.errors
-    });
+    return await assignmentsController.loadFromJson(req, res);
   } catch (error) {
-    console.error('Error loading assignments from JSON:', error);
+    logger.error('Error loading assignments from JSON:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to load assignments from JSON files'
@@ -37,20 +30,9 @@ router.post('/load-from-json', async (req, res) => {
  */
 router.get('/', async (req, res) => {
   try {
-    const { domain, labelType } = req.query;
-    
-    const filter: any = {};
-    if (domain) filter.domain = domain as string;
-    if (labelType) filter.labelType = labelType as string;
-    
-    const assignments = await assignmentService.getAssignments(filter);
-    
-    res.json({
-      success: true,
-      assignments
-    });
+    return await assignmentsController.getAssignments(req, res);
   } catch (error) {
-    console.error('Error getting assignments:', error);
+    logger.error('Error getting assignments:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to get assignments'
@@ -64,23 +46,9 @@ router.get('/', async (req, res) => {
  */
 router.get('/search', async (req, res) => {
   try {
-    const { query, domain, page, limit } = req.query;
-    
-    const searchParams = {
-      query: query as string,
-      domain: domain as string,
-      page: page ? parseInt(page as string) : 1,
-      limit: limit ? parseInt(limit as string) : 10
-    };
-    
-    const result = await assignmentService.searchAssignments(searchParams);
-    
-    res.json({
-      success: true,
-      ...result
-    });
+    return await assignmentsController.searchAssignments(req, res);
   } catch (error) {
-    console.error('Error searching assignments:', error);
+    logger.error('Error searching assignments:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to search assignments'
@@ -94,14 +62,9 @@ router.get('/search', async (req, res) => {
  */
 router.get('/domains', async (req, res) => {
   try {
-    const domains = await assignmentService.getAvailableDomains();
-    
-    res.json({
-      success: true,
-      domains
-    });
+    return await assignmentsController.getDomains(req, res);
   } catch (error) {
-    console.error('Error getting domains:', error);
+    logger.error('Error getting domains:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to get domains'
@@ -115,14 +78,9 @@ router.get('/domains', async (req, res) => {
  */
 router.get('/statistics', async (req, res) => {
   try {
-    const statistics = await assignmentService.getAssignmentStatistics();
-    
-    res.json({
-      success: true,
-      statistics
-    });
+    return await assignmentsController.getStatistics(req, res);
   } catch (error) {
-    console.error('Error getting assignment statistics:', error);
+    logger.error('Error getting assignment statistics:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to get assignment statistics'
@@ -136,15 +94,9 @@ router.get('/statistics', async (req, res) => {
  */
 router.get('/domain/:domain', async (req, res) => {
   try {
-    const { domain } = req.params;
-    const assignments = await assignmentService.getAssignmentsByDomain(domain);
-    
-    res.json({
-      success: true,
-      assignments
-    });
+    return await assignmentsController.getAssignmentsByDomain(req, res);
   } catch (error) {
-    console.error('Error getting assignments by domain:', error);
+    logger.error('Error getting assignments by domain:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to get assignments by domain'
@@ -158,22 +110,9 @@ router.get('/domain/:domain', async (req, res) => {
  */
 router.get('/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-    const assignment = await assignmentService.getAssignmentById(id);
-    
-    if (!assignment) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found'
-      });
-    }
-    
-    res.json({
-      success: true,
-      assignment
-    });
+    return await assignmentsController.getAssignmentById(req, res);
   } catch (error) {
-    console.error('Error getting assignment by ID:', error);
+    logger.error('Error getting assignment by ID:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to get assignment'
@@ -187,25 +126,9 @@ router.get('/:id', async (req, res) => {
  */
 router.get('/submissions/:labelType', async (req, res) => {
   try {
-    const { labelType } = req.params;
-    
-    if (!['AI', 'Human', 'Hybrid'].includes(labelType)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid label type. Must be AI, Human, or Hybrid'
-      });
-    }
-    
-    const submissions = await assignmentService.getSubmissionsByLabelType(
-      labelType as 'AI' | 'Human' | 'Hybrid'
-    );
-    
-    res.json({
-      success: true,
-      submissions
-    });
+    return await assignmentsController.getSubmissionsByLabelType(req, res);
   } catch (error) {
-    console.error('Error getting submissions by label type:', error);
+    logger.error('Error getting submissions by label type:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to get submissions by label type'
@@ -219,17 +142,9 @@ router.get('/submissions/:labelType', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const assignmentData = req.body;
-    const createdBy = (req as any).userId;
-    
-    const assignment = await assignmentService.createAssignment(assignmentData, createdBy);
-    
-    res.status(201).json({
-      success: true,
-      assignment
-    });
+    return await assignmentsController.createAssignment(req, res);
   } catch (error) {
-    console.error('Error creating assignment:', error);
+    logger.error('Error creating assignment:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to create assignment'
@@ -243,24 +158,9 @@ router.post('/', async (req, res) => {
  */
 router.put('/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-    const updateData = req.body;
-    
-    const assignment = await assignmentService.updateAssignment(id, updateData);
-    
-    if (!assignment) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found'
-      });
-    }
-    
-    res.json({
-      success: true,
-      assignment
-    });
+    return await assignmentsController.updateAssignment(req, res);
   } catch (error) {
-    console.error('Error updating assignment:', error);
+    logger.error('Error updating assignment:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to update assignment'
@@ -274,22 +174,9 @@ router.put('/:id', async (req, res) => {
  */
 router.delete('/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-    const deleted = await assignmentService.deleteAssignment(id);
-    
-    if (!deleted) {
-      return res.status(404).json({
-        success: false,
-        error: 'Assignment not found'
-      });
-    }
-    
-    res.json({
-      success: true,
-      message: 'Assignment deleted successfully'
-    });
+    return await assignmentsController.deleteAssignment(req, res);
   } catch (error) {
-    console.error('Error deleting assignment:', error);
+    logger.error('Error deleting assignment:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to delete assignment'

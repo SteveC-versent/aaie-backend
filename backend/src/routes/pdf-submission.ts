@@ -3,6 +3,7 @@ import { PDFProcessingService } from '../services/pdf-processing-service.js';
 import { RubricEvaluationService } from '../services/rubric-evaluation-service.js';
 import { AIService } from '../ai-service.js';
 import { devAuth } from '../middleware/auth.js';
+import logger from '../utils/logger.js';
 import mongoose from 'mongoose';
 
 const router = express.Router();
@@ -10,94 +11,114 @@ const pdfProcessingService = new PDFProcessingService();
 const rubricEvaluationService = new RubricEvaluationService();
 const aiService = AIService.getInstance();
 
+// Types for feedback analysis
+type Analysis = {
+  strengths: string[];
+  weaknesses: string[];
+  improvement_areas: string[];
+  next_steps: string[];
+};
+
+// Minimal assignment document shape used in this route
+type AssignmentDoc = Record<string, unknown> & {
+  _id?: unknown;
+  unit_code?: string;
+  prompt?: string;
+  submissions?: unknown[];
+};
+
 // Helper function to format AI feedback
-function formatAIFeedback(feedback: any): string {
+function formatAIFeedback(feedback: unknown): string {
   if (!feedback) return 'No feedback available.';
-  
-  // If it's already a string, return it
+
+  // If it's already a string, return it (or try to parse JSON)
   if (typeof feedback === 'string') {
     try {
-      // Try to parse if it's a JSON string
       const parsed = JSON.parse(feedback);
       return formatFeedbackObject(parsed);
     } catch {
-      // If not JSON, return as is
       return feedback;
     }
   }
-  
-  // If it's an object, format it
+
   if (typeof feedback === 'object') {
     return formatFeedbackObject(feedback);
   }
-  
+
   return 'Feedback format not recognized.';
 }
 
-function formatFeedbackObject(feedback: any): string {
+function formatFeedbackObject(feedback: unknown): string {
   const parts: string[] = [];
-  
-  if (feedback.strengths && Array.isArray(feedback.strengths) && feedback.strengths.length > 0) {
-    parts.push(`**Strengths:**\n${feedback.strengths.map((s: string) => `• ${s}`).join('\n')}`);
+
+  if (feedback && typeof feedback === 'object') {
+    const fb = feedback as Record<string, unknown>;
+
+    if (Array.isArray(fb.strengths) && fb.strengths.length > 0) {
+      parts.push(`**Strengths:**\n${(fb.strengths as unknown[]).map(s => `• ${String(s)}`).join('\n')}`);
+    }
+
+    if (Array.isArray(fb.weaknesses) && fb.weaknesses.length > 0) {
+      parts.push(`**Areas for Improvement:**\n${(fb.weaknesses as unknown[]).map(w => `• ${String(w)}`).join('\n')}`);
+    }
+
+    if (Array.isArray(fb.next_steps) && fb.next_steps.length > 0) {
+      parts.push(`**Recommendations:**\n${(fb.next_steps as unknown[]).map(n => `• ${String(n)}`).join('\n')}`);
+    }
+
+    if (Array.isArray(fb.improvement_areas) && fb.improvement_areas.length > 0) {
+      parts.push(`**Focus Areas:**\n${(fb.improvement_areas as unknown[]).map(i => `• ${String(i)}`).join('\n')}`);
+    }
   }
-  
-  if (feedback.weaknesses && Array.isArray(feedback.weaknesses) && feedback.weaknesses.length > 0) {
-    parts.push(`**Areas for Improvement:**\n${feedback.weaknesses.map((w: string) => `• ${w}`).join('\n')}`);
-  }
-  
-  if (feedback.next_steps && Array.isArray(feedback.next_steps) && feedback.next_steps.length > 0) {
-    parts.push(`**Recommendations:**\n${feedback.next_steps.map((n: string) => `• ${n}`).join('\n')}`);
-  }
-  
-  if (feedback.improvement_areas && Array.isArray(feedback.improvement_areas) && feedback.improvement_areas.length > 0) {
-    parts.push(`**Focus Areas:**\n${feedback.improvement_areas.map((i: string) => `• ${i}`).join('\n')}`);
-  }
-  
+
   return parts.length > 0 ? parts.join('\n\n') : 'No specific feedback available.';
 }
 
-function extractAnalysisFromFeedback(feedback: any): any {
-  if (!feedback) {
-    return {
-      strengths: ['Submission analyzed with AI-powered evaluation'],
-      weaknesses: [],
-      improvement_areas: ['Review AI feedback for specific recommendations'],
-      next_steps: ['Consider the AI classification and feedback for assessment']
-    };
-  }
-  
-  let feedbackObj = feedback;
+function extractAnalysisFromFeedback(feedback: unknown): Analysis {
+  const defaultAnalysis: Analysis = {
+    strengths: ['Submission analyzed with AI-powered evaluation'],
+    weaknesses: [],
+    improvement_areas: ['Review AI feedback for specific recommendations'],
+    next_steps: ['Consider the AI classification and feedback for assessment']
+  };
+
+  if (!feedback) return defaultAnalysis;
+
+  let feedbackObj: unknown = feedback;
   if (typeof feedback === 'string') {
     try {
       feedbackObj = JSON.parse(feedback);
     } catch {
-      return {
-        strengths: ['Submission analyzed with AI-powered evaluation'],
-        weaknesses: [],
-        improvement_areas: ['Review AI feedback for specific recommendations'],
-        next_steps: ['Consider the AI classification and feedback for assessment']
-      };
+      return defaultAnalysis;
     }
   }
-  
-  return {
-    strengths: feedbackObj.strengths || ['Submission analyzed with AI-powered evaluation'],
-    weaknesses: feedbackObj.weaknesses || [],
-    improvement_areas: feedbackObj.improvement_areas || feedbackObj.weaknesses || ['Review AI feedback for specific recommendations'],
-    next_steps: feedbackObj.next_steps || ['Consider the AI classification and feedback for assessment']
-  };
+
+  if (feedbackObj && typeof feedbackObj === 'object') {
+    const fb = feedbackObj as Record<string, unknown>;
+    return {
+      strengths: Array.isArray(fb.strengths) ? (fb.strengths as unknown[]).map(s => String(s)) : defaultAnalysis.strengths,
+      weaknesses: Array.isArray(fb.weaknesses) ? (fb.weaknesses as unknown[]).map(w => String(w)) : defaultAnalysis.weaknesses,
+      improvement_areas: Array.isArray(fb.improvement_areas)
+        ? (fb.improvement_areas as unknown[]).map(i => String(i))
+        : (Array.isArray(fb.weaknesses) ? (fb.weaknesses as unknown[]).map(w => String(w)) : defaultAnalysis.improvement_areas),
+      next_steps: Array.isArray(fb.next_steps) ? (fb.next_steps as unknown[]).map(n => String(n)) : defaultAnalysis.next_steps
+    };
+  }
+
+  return defaultAnalysis;
 }
 
 // Get models after they're defined in server.ts
-let Submission: any;
-let Evaluation: any;
-let Assignment: any;
+// Use safer indexable types instead of `any` to satisfy linting
+let Submission: mongoose.Model<Record<string, unknown>>;
+let Evaluation: mongoose.Model<Record<string, unknown>>;
+let Assignment: mongoose.Model<Record<string, unknown>>;
 
 // Function to initialize models (called from server.ts)
-export const initializeModels = () => {
-  Submission = mongoose.model('Submission');
-  Evaluation = mongoose.model('Evaluation');
-  Assignment = mongoose.model('Assignment');
+export const initializeModels = (): void => {
+  Submission = mongoose.model('Submission') as mongoose.Model<Record<string, unknown>>;
+  Evaluation = mongoose.model('Evaluation') as mongoose.Model<Record<string, unknown>>;
+  Assignment = mongoose.model('Assignment') as mongoose.Model<Record<string, unknown>>;
 };
 
 // Middleware for all routes
@@ -107,7 +128,7 @@ router.use(devAuth);
  * Submit PDF for rubric evaluation
  * POST /api/pdf-submission/submit
  */
-router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'), async (req, res) => {
+router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'), async (req, res): Promise<express.Response> => {
   try {
     const { assignmentId, student_id, student_name, domain } = req.body;
     const file = req.file;
@@ -139,7 +160,7 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
     }
 
     // Get the assignment by ID
-    const assignment = await Assignment.findById(assignmentId);
+    const assignment = await Assignment.findById(assignmentId) as unknown as AssignmentDoc;
     if (!assignment) {
       // Clean up the uploaded file
       await pdfProcessingService.cleanupFile(file.filename);
@@ -152,10 +173,11 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
     // For regular assignments, do LLM classification using real LLM pipeline
     // Ensure the domain is valid for the LLM pipeline
     const validDomains = ['accounting', 'engineering', 'it', 'psychology', 'teaching'];
-    const selectedDomain = domain && validDomains.includes(domain.toLowerCase()) 
-      ? domain.toLowerCase() 
-      : (assignment.unit_code && validDomains.includes(assignment.unit_code.toLowerCase()) 
-        ? assignment.unit_code.toLowerCase() 
+    const unitCode = typeof (assignment?.unit_code) === 'string' ? (assignment.unit_code as string) : '';
+    const selectedDomain = domain && validDomains.includes(String(domain).toLowerCase())
+      ? String(domain).toLowerCase()
+      : (unitCode && validDomains.includes(unitCode.toLowerCase())
+        ? unitCode.toLowerCase()
         : 'accounting'); // Default to accounting if invalid domain
     
     // Use full LLM evaluation pipeline for comprehensive analysis
@@ -170,12 +192,12 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
     
     // Create comprehensive evaluation result
     const evaluation = {
-      assignment_id: assignment._id.toString(),
+      assignment_id: String(assignment._id),
       domain: selectedDomain,
       rubric_id: 'comprehensive_evaluation',
       criterion_scores: llmEvaluation.rubric_scores || {},
-      overall_score: Object.values(llmEvaluation.rubric_scores || {}).length > 0 ? 
-        Object.values(llmEvaluation.rubric_scores).reduce((sum: number, score: any) => sum + (typeof score === 'number' ? score : 3), 0) / Object.values(llmEvaluation.rubric_scores).length : 3,
+      overall_score: Object.values(llmEvaluation.rubric_scores || {}).length > 0 ?
+        Object.values(llmEvaluation.rubric_scores).reduce((sum: number, score: unknown) => sum + (typeof score === 'number' ? score : 3), 0) / Object.values(llmEvaluation.rubric_scores).length : 3,
       overall_level: 'good' as const,
       rubric_feedback: formatAIFeedback(llmEvaluation.ai_feedback) || 'Comprehensive evaluation completed using LLM analysis.',
       llm_classification: llmEvaluation.classification,
@@ -197,6 +219,7 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
     const savedSubmission = await submission.save();
 
     // Create an evaluation record
+    const rwu = req as unknown as { userId?: string };
     const evaluationRecord = new Evaluation({
       submission_id: savedSubmission._id,
       classification: evaluation.llm_classification.classification,
@@ -204,9 +227,7 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
       rubric_scores: evaluation.criterion_scores,
       llm_feedback: evaluation.rubric_feedback,
       // evaluated_by is optional and will be set to null if userId is not a valid ObjectId
-      evaluated_by: (req as any).userId && mongoose.Types.ObjectId.isValid((req as any).userId) 
-        ? new mongoose.Types.ObjectId((req as any).userId) 
-        : null
+      evaluated_by: (rwu.userId && mongoose.Types.ObjectId.isValid(rwu.userId)) ? new mongoose.Types.ObjectId(rwu.userId) : null
     });
 
     await evaluationRecord.save();
@@ -229,7 +250,7 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
       }
     };
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       evaluation: pdfEvaluation,
       submission: {
@@ -239,23 +260,23 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
         content: savedSubmission.content,
         file_url: savedSubmission.file_url,
         status: savedSubmission.status,
-        created_at: (savedSubmission as any).created_at
+        created_at: (savedSubmission as unknown as { created_at?: Date }).created_at
       },
       message: 'PDF submission evaluated and saved successfully'
-    });
+    }) as express.Response;
 
   } catch (error) {
-    console.error('PDF submission error:', error);
-    
+    logger.error('PDF submission error:', error);
+
     // Clean up uploaded file if it exists
     if (req.file) {
       await pdfProcessingService.cleanupFile(req.file.filename);
     }
-    
-    res.status(500).json({
+
+    return res.status(500).json({
       success: false,
       error: 'Failed to process PDF submission'
-    });
+    }) as express.Response;
   }
 });
 
@@ -263,7 +284,7 @@ router.post('/submit', pdfProcessingService.getUploadMiddleware().single('pdf'),
  * Submit PDF and compare with sample submissions
  * POST /api/pdf-submission/submit-and-compare
  */
-router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().single('pdf'), async (req, res) => {
+router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().single('pdf'), async (req, res): Promise<express.Response> => {
   try {
     const { assignmentId, student_id, student_name, domain } = req.body;
     const file = req.file;
@@ -294,7 +315,7 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
     }
 
     // Get the assignment with sample submissions
-    const assignment = await Assignment.findById(assignmentId);
+    const assignment = await Assignment.findById(assignmentId) as unknown as AssignmentDoc;
     if (!assignment) {
       await pdfProcessingService.cleanupFile(file.filename);
       return res.status(404).json({
@@ -306,10 +327,11 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
     // For regular assignments, do LLM classification using real LLM pipeline
     // Ensure the domain is valid for the LLM pipeline
     const validDomains = ['accounting', 'engineering', 'it', 'psychology', 'teaching'];
-    const selectedDomain = domain && validDomains.includes(domain.toLowerCase()) 
-      ? domain.toLowerCase() 
-      : (assignment.unit_code && validDomains.includes(assignment.unit_code.toLowerCase()) 
-        ? assignment.unit_code.toLowerCase() 
+    const unitCode2 = typeof (assignment?.unit_code) === 'string' ? (assignment.unit_code as string) : '';
+    const selectedDomain = domain && validDomains.includes(String(domain).toLowerCase())
+      ? String(domain).toLowerCase()
+      : (unitCode2 && validDomains.includes(unitCode2.toLowerCase())
+        ? unitCode2.toLowerCase()
         : 'accounting'); // Default to accounting if invalid domain
     
     // Use full LLM evaluation pipeline for comprehensive analysis
@@ -324,12 +346,12 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
     
     // Create comprehensive evaluation result
     const evaluation = {
-      assignment_id: assignment._id.toString(),
+      assignment_id: String(assignment._id),
       domain: selectedDomain,
       rubric_id: 'comprehensive_evaluation',
       criterion_scores: llmEvaluation.rubric_scores || {},
-      overall_score: Object.values(llmEvaluation.rubric_scores || {}).length > 0 ? 
-        Object.values(llmEvaluation.rubric_scores).reduce((sum: number, score: any) => sum + (typeof score === 'number' ? score : 3), 0) / Object.values(llmEvaluation.rubric_scores).length : 3,
+      overall_score: Object.values(llmEvaluation.rubric_scores || {}).length > 0 ?
+        Object.values(llmEvaluation.rubric_scores).reduce((sum: number, score: unknown) => sum + (typeof score === 'number' ? score : 3), 0) / Object.values(llmEvaluation.rubric_scores).length : 3,
       overall_level: 'good' as const,
       rubric_feedback: formatAIFeedback(llmEvaluation.ai_feedback) || 'Comprehensive evaluation completed using LLM analysis.',
       llm_classification: llmEvaluation.classification,
@@ -351,6 +373,7 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
     const savedSubmission = await submission.save();
 
     // Create an evaluation record
+    const rwu2 = req as unknown as { userId?: string };
     const evaluationRecord = new Evaluation({
       submission_id: savedSubmission._id,
       classification: evaluation.llm_classification.classification,
@@ -358,15 +381,15 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
       rubric_scores: evaluation.criterion_scores,
       llm_feedback: evaluation.rubric_feedback,
       // evaluated_by is optional and will be set to null if userId is not a valid ObjectId
-      evaluated_by: (req as any).userId && mongoose.Types.ObjectId.isValid((req as any).userId) 
-        ? new mongoose.Types.ObjectId((req as any).userId) 
-        : null
+      evaluated_by: (rwu2.userId && mongoose.Types.ObjectId.isValid(rwu2.userId)) ? new mongoose.Types.ObjectId(rwu2.userId) : null
     });
 
     await evaluationRecord.save();
 
     // Get sample submissions for comparison
-    const sampleSubmissions = assignment.submissions.map((sub: any) => ({
+    type SubmissionLike = { final_submission?: string; label_type?: string };
+    type SampleSubmission = { content?: string; label_type?: string };
+    const sampleSubmissions: SampleSubmission[] = (Array.isArray(assignment.submissions) ? (assignment.submissions as SubmissionLike[]) : []).map((sub) => ({
       content: sub.final_submission,
       label_type: sub.label_type
     }));
@@ -389,7 +412,7 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
       }
     };
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       evaluation: pdfEvaluation,
       submission: {
@@ -399,29 +422,26 @@ router.post('/submit-and-compare', pdfProcessingService.getUploadMiddleware().si
         content: savedSubmission.content,
         file_url: savedSubmission.file_url,
         status: savedSubmission.status,
-        created_at: (savedSubmission as any).created_at
+        created_at: (savedSubmission as unknown as { created_at?: Date }).created_at
       },
       sample_submissions: sampleSubmissions,
       comparison: {
         total_samples: sampleSubmissions.length,
-        ai_samples: sampleSubmissions.filter((s: any) => s.label_type === 'AI').length,
-        human_samples: sampleSubmissions.filter((s: any) => s.label_type === 'Human').length,
-        hybrid_samples: sampleSubmissions.filter((s: any) => s.label_type === 'Hybrid').length
+        ai_samples: sampleSubmissions.filter((s) => s.label_type === 'AI').length,
+        human_samples: sampleSubmissions.filter((s) => s.label_type === 'Human').length,
+        hybrid_samples: sampleSubmissions.filter((s) => s.label_type === 'Hybrid').length
       },
       message: 'PDF submission evaluated, compared, and saved successfully'
-    });
+    }) as express.Response;
 
   } catch (error) {
-    console.error('PDF submission and comparison error:', error);
-    
+    logger.error('PDF submission and comparison error:', error);
+
     if (req.file) {
       await pdfProcessingService.cleanupFile(req.file.filename);
     }
-    
-    res.status(500).json({
-      success: false,
-      error: 'Failed to process PDF submission and comparison'
-    });
+
+    return res.status(500).json({ success: false, error: 'Failed to process PDF submission and comparison' }) as express.Response;
   }
 });
 
@@ -449,11 +469,8 @@ router.get('/statistics', async (req, res) => {
       statistics
     });
   } catch (error) {
-    console.error('Get PDF submission statistics error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get PDF submission statistics'
-    });
+    logger.error('Get PDF submission statistics error:', error);
+    res.status(500).json({ success: false, error: 'Failed to get PDF submission statistics' });
   }
 });
 
@@ -475,19 +492,13 @@ router.get('/download/:filename', async (req, res) => {
 
     res.download(fileInfo.path, filename, (err) => {
       if (err) {
-        console.error('File download error:', err);
-        res.status(500).json({
-          success: false,
-          error: 'Failed to download file'
-        });
+        logger.error('File download error:', err);
+        res.status(500).json({ success: false, error: 'Failed to download file' });
       }
     });
   } catch (error) {
-    console.error('Download error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to download file'
-    });
+    logger.error('Download error:', error);
+    res.status(500).json({ success: false, error: 'Failed to download file' });
   }
 });
 
