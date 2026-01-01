@@ -1,6 +1,6 @@
 import express from 'express';
 import { devAuth } from '../middleware/auth.js';
-import * as evaluationController from '../controllers/evaluation-controller.js';
+import { evaluationController } from '../controllers/v1/index.js';
 
 const router = express.Router();
 

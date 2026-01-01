@@ -1,7 +1,7 @@
 import express from 'express';
 import { devAuth } from '../middleware/auth.js';
 import logger from '../utils/logger.js';
-import * as assignmentsController from '../controllers/assignments-controller.js';
+import { assignmentsController } from '../controllers/v1/index.js';
 
 const router = express.Router();
 

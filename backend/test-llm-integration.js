@@ -1,5 +1,10 @@
 // Test script for LLM Pipeline Integration
 // Run this to verify the integration is working
+// Add below eslint-env node so that ESLint recognizes Node globals
+
+/* eslint-env node */
+
+/* eslint no-undef: "off" */
 
 import fetch from 'node-fetch';
 
