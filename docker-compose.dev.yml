@@ -47,12 +47,18 @@ services:
     build:
       context: ./llm-eval-pipeline
       dockerfile: Dockerfile.dev
+    container_name: aaie-llm-pipeline-dev
     ports:
       - "8000:8000"
     environment:
       - PYTHONPATH=/app
+      - DATA_DIR=/app/data
+      - GEMINI_API_KEY=your_gemini_api_key_here
+      - GEMINI_MODEL=gemini-2.5-flash
+      - TEMPERATURE=0.2
+      - MAX_OUTPUT_TOKENS=1024
     volumes:
-      - ./llm-eval-pipeline:/app
+      - ./llm-eval-pipeline/app/data:/app/data
     networks:
       - aaie-network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
