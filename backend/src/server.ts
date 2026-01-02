@@ -64,8 +64,8 @@ app.use('/uploads', express.static(uploadsDir));
 // Token auth extracted to middleware/token-auth
 import { tokens, authMiddleware as tokenAuthMiddleware } from './middleware/token-auth.js';
 
-// Type definitions
-import { User, Assignment, Submission, Evaluation, File } from './models/v1';
+// Type definitions (import `User`; index imports register models as a side effect)
+import { User } from './models/v1';
 
 interface AuthenticatedRequest extends Request {
   user?: { userId: string; role: string; email: string };
@@ -1876,6 +1876,10 @@ app.post('/api/assignments/:id/submit', authMiddleware, async (req: Authenticate
 });
 */
 
+/* INLINE (temporarily commented): submission handlers moved to v1 routes
+  These inline handlers are commented out for testing. Remove this block
+  once v1 controllers/routes are fully validated.
+
 // Submission APIs
 app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -2191,6 +2195,8 @@ app.delete('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequ
   }
 });
 
+// End commented inline submission handlers */
+
 // User management APIs (admin only)
 app.get('/api/users', authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -2284,8 +2290,8 @@ app.delete('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authen
 // Load versioned routers and mount them. We prefer dynamic import so v2 can be optional.
 const apiVersion = (process.env.API_VERSION || 'v1').toLowerCase();
 
-// We'll import v1 router and optionally v2. Mount both under /api/v1 and /api/v2,
-// then mount /api to the selected default version (pattern A).
+// Import v1 router and optionally v2. Mount both under /api/v1 and /api/v2,
+// then mount /api to the selected default version.
 // Use dynamic imports inside startup to allow async handling.
 
 // Start server after DB connection and dynamic imports
