@@ -1,17 +1,13 @@
 import express from 'express';
-import { devAuth } from '../middleware/auth.js';
-import logger from '../utils/logger.js';
-import { assignmentsController } from '../controllers/v1/index.js';
+import { authMiddleware } from '../../middleware/token-auth.js';
+import logger from '../../utils/logger.js';
+import { assignmentsController } from '../../controllers/v1/index.js';
 
 const router = express.Router();
 
 // Middleware for all assignment routes
-router.use(devAuth);
+router.use(authMiddleware);
 
-/**
- * Load assignments from JSON files
- * POST /api/assignments/load-from-json
- */
 router.post('/load-from-json', async (req, res) => {
   try {
     return await assignmentsController.loadFromJson(req, res);
@@ -24,10 +20,6 @@ router.post('/load-from-json', async (req, res) => {
   }
 });
 
-/**
- * Get all assignments with optional filtering
- * GET /api/assignments
- */
 router.get('/', async (req, res) => {
   try {
     return await assignmentsController.getAssignments(req, res);
@@ -40,10 +32,6 @@ router.get('/', async (req, res) => {
   }
 });
 
-/**
- * Search assignments
- * GET /api/assignments/search
- */
 router.get('/search', async (req, res) => {
   try {
     return await assignmentsController.searchAssignments(req, res);
@@ -56,10 +44,6 @@ router.get('/search', async (req, res) => {
   }
 });
 
-/**
- * Get available domains
- * GET /api/assignments/domains
- */
 router.get('/domains', async (req, res) => {
   try {
     return await assignmentsController.getDomains(req, res);
@@ -72,10 +56,6 @@ router.get('/domains', async (req, res) => {
   }
 });
 
-/**
- * Get assignment statistics
- * GET /api/assignments/statistics
- */
 router.get('/statistics', async (req, res) => {
   try {
     return await assignmentsController.getStatistics(req, res);
@@ -88,10 +68,6 @@ router.get('/statistics', async (req, res) => {
   }
 });
 
-/**
- * Get assignments by domain
- * GET /api/assignments/domain/:domain
- */
 router.get('/domain/:domain', async (req, res) => {
   try {
     return await assignmentsController.getAssignmentsByDomain(req, res);
@@ -104,10 +80,6 @@ router.get('/domain/:domain', async (req, res) => {
   }
 });
 
-/**
- * Get assignment by ID
- * GET /api/assignments/:id
- */
 router.get('/:id', async (req, res) => {
   try {
     return await assignmentsController.getAssignmentById(req, res);
@@ -120,10 +92,6 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-/**
- * Get submissions by label type
- * GET /api/assignments/submissions/:labelType
- */
 router.get('/submissions/:labelType', async (req, res) => {
   try {
     return await assignmentsController.getSubmissionsByLabelType(req, res);
@@ -136,10 +104,6 @@ router.get('/submissions/:labelType', async (req, res) => {
   }
 });
 
-/**
- * Create a new assignment
- * POST /api/assignments
- */
 router.post('/', async (req, res) => {
   try {
     return await assignmentsController.createAssignment(req, res);
@@ -152,10 +116,18 @@ router.post('/', async (req, res) => {
   }
 });
 
-/**
- * Update an assignment
- * PUT /api/assignments/:id
- */
+router.post('/:id/submit', async (req, res) => {
+  try {
+    return await assignmentsController.submitAssignment(req, res);
+  } catch (error) {
+    logger.error('Error submitting assignment:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to submit assignment'
+    });
+  }
+});
+
 router.put('/:id', async (req, res) => {
   try {
     return await assignmentsController.updateAssignment(req, res);
@@ -168,10 +140,6 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-/**
- * Delete an assignment
- * DELETE /api/assignments/:id
- */
 router.delete('/:id', async (req, res) => {
   try {
     return await assignmentsController.deleteAssignment(req, res);

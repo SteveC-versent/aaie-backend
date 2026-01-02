@@ -6,7 +6,7 @@
     "module": "ESNext",
     "target": "ESNext",
     "esModuleInterop": true,
-    //"resolveJsonModule": true,
+    "resolveJsonModule": true,
     "allowJs": false,
     "noEmit": false,
     "strict": true,

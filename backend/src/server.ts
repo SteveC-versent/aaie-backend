@@ -61,8 +61,8 @@ const upload = multer({
 // Serve uploaded files statically
 app.use('/uploads', express.static(uploadsDir));
 
-// Simple in-memory token storage
-const tokens = new Map<string, { userId: string; role: string; email: string }>();
+// Token auth extracted to middleware/token-auth
+import { tokens, authMiddleware as tokenAuthMiddleware } from './middleware/token-auth.js';
 
 // Type definitions
 import { User, Assignment, Submission, Evaluation, File } from './models/v1';
@@ -185,22 +185,8 @@ async function connectDb(): Promise<void> {
 const aiService = AIService.getInstance();
     
 // Middleware
-const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
-  const token = req.header('Authorization')?.replace('Bearer ', '');
-  if (!token) {
-    res.status(401).json({ error: 'No token provided' });
-    return;
-  }
-  
-  const userData = tokens.get(token);
-  if (!userData) {
-    res.status(401).json({ error: 'Invalid token' });
-    return;
-  }
-  
-  req.user = userData;
-  next();
-};
+// Reuse token-auth middleware
+const authMiddleware = tokenAuthMiddleware as unknown as (req: AuthenticatedRequest, res: Response, next: NextFunction) => void;
 
 const adminMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
   if (req.user?.role !== 'admin') {
@@ -1664,6 +1650,7 @@ app.put('/api/auth/profile', authMiddleware, async (req: AuthenticatedRequest, r
   }
 });
 
+/*
 // Assignment APIs
 app.post('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -1697,35 +1684,35 @@ app.post('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, r
   }
 });
 
-app.get('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { status } = req.query;
+// app.get('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+//   try {
+//     const { status } = req.query;
     
-    // Build filter object
-    const filter: Record<string, unknown> = { owner_id: req.user!.userId };
-    if (status) {
-      filter.status = status;
-    }
+//     // Build filter object
+//     const filter: Record<string, unknown> = { owner_id: req.user!.userId };
+//     if (status) {
+//       filter.status = status;
+//     }
     
-    const assignments = await Assignment.find(filter)
-      .sort({ created_at: -1 });
+//     const assignments = await Assignment.find(filter)
+//       .sort({ created_at: -1 });
     
-    const withCounts = await Promise.all(assignments.map(async (a) => {
-      const count = await Submission.countDocuments({ assignment_id: a._id });
-      const assignment = a.toObject();
-      return { 
-        ...assignment, 
-        id: assignment._id,
-        submissionCount: count
-      };
-    }));
+//     const withCounts = await Promise.all(assignments.map(async (a) => {
+//       const count = await Submission.countDocuments({ assignment_id: a._id });
+//       const assignment = a.toObject();
+//       return { 
+//         ...assignment, 
+//         id: assignment._id,
+//         submissionCount: count
+//       };
+//     }));
     
-    res.json(withCounts);
-  } catch (error) {
-    logger.error('Get assignments error:', error);
-    res.status(500).json({ error: 'Failed to fetch assignments' });
-  }
-});
+//     res.json(withCounts);
+//   } catch (error) {
+//     logger.error('Get assignments error:', error);
+//     res.status(500).json({ error: 'Failed to fetch assignments' });
+//   }
+// });
 
 // Get assignment by ID
 app.get('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
@@ -1887,6 +1874,7 @@ app.post('/api/assignments/:id/submit', authMiddleware, async (req: Authenticate
     res.status(500).json({ error: 'Failed to submit assignment' });
   }
 });
+*/
 
 // Submission APIs
 app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
@@ -2293,23 +2281,52 @@ app.delete('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authen
   }
 });
 
-// Import and add JSON assignment routes
-import assignmentRoutes from './routes/assignments.js';
-import rubricEvaluationRoutes from './routes/rubric-evaluation.js';
-import pdfSubmissionRoutes, { initializeModels } from './routes/pdf-submission.js';
+// Load versioned routers and mount them. We prefer dynamic import so v2 can be optional.
+const apiVersion = (process.env.API_VERSION || 'v1').toLowerCase();
 
-// Initialize models for PDF submission routes after they're defined
-initializeModels();
+// We'll import v1 router and optionally v2. Mount both under /api/v1 and /api/v2,
+// then mount /api to the selected default version (pattern A).
+// Use dynamic imports inside startup to allow async handling.
 
-app.use('/api/json-assignments', assignmentRoutes);
-app.use('/api/rubric-evaluation', rubricEvaluationRoutes);
-app.use('/api/pdf-submission', pdfSubmissionRoutes);
+// Start server after DB connection and dynamic imports
+connectDb().then(async (): Promise<void> => {
+  const v1Module = await import('./routes/v1/index.js');
+  const v1Router = v1Module.default;
+  const initializePdfModels = v1Module.initializePdfModels || ((): void => {});
 
-// Start server
-const port = process.env.PORT || 4000;
+  let v2Router: express.Router | null = null;
+  try {
+    const v2Module = await import('./routes/v2/index.js');
+    v2Router = v2Module.default || null;
+  } catch (err) {
+    logger.info('No v2 routes available, continuing with v1 only', err);
+  }
 
-connectDb().then(() => {
+  // Initialize any models required by v1 routes (pdf submission expects models to be registered)
+  try {
+    initializePdfModels();
+  } catch (err) {
+    logger.warn('initializePdfModels threw an error or is not present:', err);
+  }
+
+  // Mount versioned routers
+  app.use('/api/v1', v1Router);
+  if (v2Router) app.use('/api/v2', v2Router);
+
+  // Mount the default /api to the configured API_VERSION
+  if (apiVersion === 'v2' && v2Router) {
+    app.use('/api', v2Router);
+    logger.info('Mounted /api -> v2');
+  } else {
+    app.use('/api', v1Router);
+    if (apiVersion === 'v2' && !v2Router) {
+      logger.warn("API_VERSION=v2 configured but v2 routes are missing; falling back to v1");
+    }
+    logger.info('Mounted /api -> v1');
+  }
+
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'IN-MEMORY' : 'PERSISTENT';
+  const port = process.env.PORT || 4000;
   app.listen(port, () => {
     logger.info(`AAIE API listening on http://localhost:${port}`);
     logger.info(`Database: ${dbType} MongoDB`);
