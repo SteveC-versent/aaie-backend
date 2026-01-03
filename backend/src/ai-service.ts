@@ -273,7 +273,8 @@ export class AIService {
       };
     } catch (error) {
       logger.error('LLM classification failed:', error);
-      return this.classifySubmission(content);
+      // Propagate error so the higher-level `classifySubmission` can handle fallback.
+      throw error;
     }
   }
 
