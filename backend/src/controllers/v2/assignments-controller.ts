@@ -90,6 +90,67 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
 export default { submit };
 
 /**
+ * GET /assignments
+ * List assignments. Educators see only their own assignments; admins see all.
+ */
+export const listAssignments = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    if (!authUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    let docs;
+    if (authUser.role === 'admin') {
+      docs = await Assignment.find().lean();
+    } else {
+      docs = await Assignment.find({ owner_id: authUser.userId }).lean();
+    }
+
+    res.status(200).json({ assignments: docs });
+  } catch (err) {
+    logger.error('listAssignments error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+/**
+ * GET /assignments/:id
+ * Read a single assignment. Educators only for their own assignments; admins may read any.
+ */
+export const getAssignment = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const assignmentId = req.params.id;
+    const assignment = await Assignment.findById(assignmentId).lean();
+    if (!assignment) {
+      res.status(404).json({ error: 'Assignment not found' });
+      return;
+    }
+
+    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    if (!authUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    if (authUser.role !== 'admin') {
+      const ownerVal = (assignment as unknown as { owner_id?: unknown }).owner_id;
+      const isOwner = ownerVal ? String(ownerVal) === authUser.userId : false;
+      if (!isOwner) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+    }
+
+    res.status(200).json({ assignment });
+  } catch (err) {
+    logger.error('getAssignment error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+/**
  * POST /assignments (v2) - create assignment with strict rubric enforcement
  */
 export const createAssignment = async (req: Request, res: Response): Promise<void> => {

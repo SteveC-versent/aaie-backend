@@ -1,0 +1,98 @@
+import { Request, Response } from 'express';
+import Submission from '../../models/v1/Submission.js';
+import Assignment from '../../models/v1/Assignment.js';
+import logger from '../../utils/logger.js';
+import { SubmissionStatusUpdateDTO } from '../../types/dto/v2/submission.js';
+
+/**
+ * GET /submissions/:submissionId
+ * Educator/admin only. Educators may only access submissions for assignments they own.
+ */
+export const getSubmission = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const submissionId = req.params.submissionId;
+    const submission = await Submission.findById(submissionId).lean();
+    if (!submission) {
+      res.status(404).json({ error: 'Submission not found' });
+      return;
+    }
+
+    const assignment = await Assignment.findById(submission.assignment_id).lean();
+    if (!assignment) {
+      res.status(404).json({ error: 'Assignment not found for submission' });
+      return;
+    }
+
+    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    if (!authUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    if (authUser.role !== 'admin') {
+      const ownerVal = (assignment as unknown as { owner_id?: unknown }).owner_id;
+      const isOwner = ownerVal ? String(ownerVal) === authUser.userId : false;
+      if (!isOwner) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+    }
+
+    res.status(200).json(submission);
+  } catch (err) {
+    logger.error('getSubmission error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+/**
+ * PATCH /submissions/:submissionId/status
+ * Update submission status and optional educator notes. Educator/admin only; educators only for assignments they own.
+ */
+export const updateSubmissionStatus = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const submissionId = req.params.submissionId;
+    const body = (req as Request & { validatedBody?: SubmissionStatusUpdateDTO }).validatedBody;
+    const submission = await Submission.findById(submissionId);
+    if (!submission) {
+      res.status(404).json({ error: 'Submission not found' });
+      return;
+    }
+
+    const assignment = await Assignment.findById(submission.assignment_id).lean();
+    if (!assignment) {
+      res.status(404).json({ error: 'Assignment not found for submission' });
+      return;
+    }
+
+    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    if (!authUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    if (authUser.role !== 'admin') {
+      const ownerVal = (assignment as unknown as { owner_id?: unknown }).owner_id;
+      const isOwner = ownerVal ? String(ownerVal) === authUser.userId : false;
+      if (!isOwner) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+    }
+
+    // Apply updates
+    if (body) {
+      submission.status = body.status;
+      if (body.educator_notes !== undefined) submission.set('educator_notes', body.educator_notes as unknown);
+      submission.updated_at = new Date();
+      await submission.save();
+    }
+
+    res.status(200).json({ success: true, submission });
+  } catch (err) {
+    logger.error('updateSubmissionStatus error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+export default { getSubmission, updateSubmissionStatus };

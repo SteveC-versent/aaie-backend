@@ -1789,7 +1789,7 @@ connectDb().then(async (): Promise<void> => {
   app.listen(port, () => {
     // Log STUD_MODE if both STUD_MODE and API_VERSION=v2 are set
     if (String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2') {
-        logger.info('STUD_MODE is ENABLED and API_VERSION=v2 — serving deterministic v2 stubs for development/testing');
+        logger.info('STUD_MODE is ENABLED and API_VERSION=v2 for serving deterministic v2 stubs for development/testing');
     }
     logger.info(`AAIE API listening on http://localhost:${port}`);
     logger.info(`Database: ${dbType} MongoDB`);
