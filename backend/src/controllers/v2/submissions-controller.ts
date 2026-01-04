@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
-import Submission from '../../models/v1/Submission.js';
-import Assignment from '../../models/v1/Assignment.js';
+import SubmissionV2 from '../../models/v2/Submission.js';
+import AssignmentV2 from '../../models/v2/Assignment.js';
 import logger from '../../utils/logger.js';
 import { SubmissionStatusUpdateDTO } from '../../types/dto/v2/submission.js';
 
@@ -11,13 +11,13 @@ import { SubmissionStatusUpdateDTO } from '../../types/dto/v2/submission.js';
 export const getSubmission = async (req: Request, res: Response): Promise<void> => {
   try {
     const submissionId = req.params.submissionId;
-    const submission = await Submission.findById(submissionId).lean();
+    const submission = await SubmissionV2.findById(submissionId).lean();
     if (!submission) {
       res.status(404).json({ error: 'Submission not found' });
       return;
     }
 
-    const assignment = await Assignment.findById(submission.assignment_id).lean();
+    const assignment = await AssignmentV2.findById(submission.assignment_id).lean();
     if (!assignment) {
       res.status(404).json({ error: 'Assignment not found for submission' });
       return;
@@ -53,13 +53,13 @@ export const updateSubmissionStatus = async (req: Request, res: Response): Promi
   try {
     const submissionId = req.params.submissionId;
     const body = (req as Request & { validatedBody?: SubmissionStatusUpdateDTO }).validatedBody;
-    const submission = await Submission.findById(submissionId);
+    const submission = await SubmissionV2.findById(submissionId);
     if (!submission) {
       res.status(404).json({ error: 'Submission not found' });
       return;
     }
 
-    const assignment = await Assignment.findById(submission.assignment_id).lean();
+    const assignment = await AssignmentV2.findById(submission.assignment_id).lean();
     if (!assignment) {
       res.status(404).json({ error: 'Assignment not found for submission' });
       return;

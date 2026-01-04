@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
-import Assignment from '../../models/v1/Assignment.js';
-import Submission from '../../models/v1/Submission.js';
+import AssignmentV2 from '../../models/v2/Assignment.js';
+import SubmissionV2 from '../../models/v2/Submission.js';
 import { evaluateSubmissionV2 } from '../../services/pipeline-adapter-v2.js';
 import logger from '../../utils/logger.js';
 import { AssignmentCreateDTO } from '../../types/dto/v2/assignment.js';
@@ -15,7 +15,7 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
     const assignmentId = req.params.id;
     const { student_name, final_submission, chat_log } = req.body;
 
-    const assignment = await Assignment.findById(assignmentId).lean();
+    const assignment = await AssignmentV2.findById(assignmentId).lean();
     if (!assignment) {
       res.status(404).json({ error: 'Assignment not found' });
       return;
@@ -56,14 +56,13 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
     const resolvedStudentId = authUser.userId;
 
     // Persist submission minimally
-    const submissionDoc = await Submission.create({
+    const submissionDoc = await SubmissionV2.create({
       assignment_id: assignment._id,
       student_id: resolvedStudentId,
       student_name: student_name ?? undefined,
-      content: final_submission ?? '',
+      final_submission: final_submission ?? '',
       status: 'submitted',
-      chat_log: chat_log ? JSON.stringify(chat_log) : undefined,
-      submitted_at: new Date()
+      chat_log: chat_log ?? undefined
     });
 
     // Build LLM request payload and map `description` -> `assignment_description`
@@ -103,9 +102,9 @@ export const listAssignments = async (req: Request, res: Response): Promise<void
 
     let docs;
     if (authUser.role === 'admin') {
-      docs = await Assignment.find().lean();
+      docs = await AssignmentV2.find().lean();
     } else {
-      docs = await Assignment.find({ owner_id: authUser.userId }).lean();
+      docs = await AssignmentV2.find({ owner_id: authUser.userId }).lean();
     }
 
     res.status(200).json({ assignments: docs });
@@ -122,7 +121,7 @@ export const listAssignments = async (req: Request, res: Response): Promise<void
 export const getAssignment = async (req: Request, res: Response): Promise<void> => {
   try {
     const assignmentId = req.params.id;
-    const assignment = await Assignment.findById(assignmentId).lean();
+    const assignment = await AssignmentV2.findById(assignmentId).lean();
     if (!assignment) {
       res.status(404).json({ error: 'Assignment not found' });
       return;
@@ -163,11 +162,11 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
     }
 
     // Build assignment document compatible with existing Assignment model
-    const doc = await Assignment.create({
+    const doc = await AssignmentV2.create({
       title: body.title,
       unit_code: body.unit_code,
       description: body.description,
-      due_at: new Date(body.due_date),
+      due_date: new Date(body.due_date),
       domain: body.domain,
       rubric: {
         rubric_id: body.rubric.rubric_id,
@@ -175,6 +174,7 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
           criterion_id: c.criterion_id,
           name: c.name,
           description: c.description,
+          weight: c.weight,
           performance_descriptors: c.performance_descriptors
         }))
       },
