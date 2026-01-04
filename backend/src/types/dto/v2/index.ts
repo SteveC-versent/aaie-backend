@@ -1,10 +1,14 @@
 // Placeholder DTOs for v2. Replace with Zod schemas in Part 2 step 4.
 // These are intentionally minimal so TypeScript imports succeed.
 
+export * from './assignment.js';
+export * from './submission.js';
+export * from './misc.js';
+
 export type V2PlaceholderResponse = {
   id: string;
   title: string;
   description?: string;
 };
 
-// TODO: Add Zod schemas and generated types here for v2 request/response shapes
+// Additional v2 DTOs are exported above.

@@ -1787,6 +1787,10 @@ connectDb().then(async (): Promise<void> => {
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'IN-MEMORY' : 'PERSISTENT';
   const port = process.env.PORT || 4000;
   app.listen(port, () => {
+    // Log STUD_MODE if both STUD_MODE and API_VERSION=v2 are set
+    if (String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2') {
+        logger.info('STUD_MODE is ENABLED and API_VERSION=v2 — serving deterministic v2 stubs for development/testing');
+    }
     logger.info(`AAIE API listening on http://localhost:${port}`);
     logger.info(`Database: ${dbType} MongoDB`);
     logger.info('LLM APIs: REAL Gemini API integration');

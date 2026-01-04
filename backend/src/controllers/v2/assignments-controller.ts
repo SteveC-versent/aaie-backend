@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
 import Assignment from '../../models/v1/Assignment.js';
 import Submission from '../../models/v1/Submission.js';
-import { llmPipelineService, LLMEvalRequest } from '../../services/llm-pipeline-service.js';
+import { evaluateSubmissionV2 } from '../../services/pipeline-adapter-v2.js';
 import logger from '../../utils/logger.js';
+import { AssignmentCreateDTO } from '../../types/dto/v2/assignment.js';
 
 /**
  * POST /assignments/:id/submit
@@ -12,7 +13,7 @@ import logger from '../../utils/logger.js';
 export const submit = async (req: Request, res: Response): Promise<void> => {
   try {
     const assignmentId = req.params.id;
-    const { student_id, student_name, final_submission, chat_log } = req.body;
+    const { student_name, final_submission, chat_log } = req.body;
 
     const assignment = await Assignment.findById(assignmentId).lean();
     if (!assignment) {
@@ -29,10 +30,35 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    // Auth + ownership: only educators or admins may submit; educators only for assignments they own
+    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    if (!authUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    if (authUser.role !== 'admin' && authUser.role !== 'educator') {
+      res.status(403).json({ error: 'Forbidden: only educators or admins may submit' });
+      return;
+    }
+
+    // If educator, ensure they own this assignment
+    if (authUser.role === 'educator') {
+      const ownerVal = (assignment as unknown as { owner_id?: unknown }).owner_id;
+      const isOwner = ownerVal ? String(ownerVal) === authUser.userId : false;
+      if (!isOwner) {
+        res.status(403).json({ error: 'Forbidden: educators may only submit to their own assignments' });
+        return;
+      }
+    }
+
+    // Use authenticated user as the submitting educator
+    const resolvedStudentId = authUser.userId;
+
     // Persist submission minimally
     const submissionDoc = await Submission.create({
       assignment_id: assignment._id,
-      student_id: student_id ?? 'unknown',
+      student_id: resolvedStudentId,
       student_name: student_name ?? undefined,
       content: final_submission ?? '',
       status: 'submitted',
@@ -41,28 +67,20 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
     });
 
     // Build LLM request payload and map `description` -> `assignment_description`
-    const llmRequest: LLMEvalRequest = {
-      domain: assignment.domain ?? 'General',
-      // Keep existing `prompt` field for compatibility; also include assignment_description
-      prompt: assignment.prompt_text ?? assignment.description ?? '',
-      rubric: assignment.rubric as unknown as LLMEvalRequest['rubric'],
-      submission: final_submission ?? '',
-      actual_label: undefined
-    };
-
-    // Call the pipeline (may throw) and capture results
-    let llmResult = null;
-    try {
-      llmResult = await llmPipelineService.evaluateSubmission(llmRequest);
-    } catch (err) {
-      logger.warn('LLM pipeline call failed for v2 submit:', err);
+      // Use pipeline adapter (handles STUD_MODE/stubs and rubric conversion)
+      const opts = { studMode: Boolean(res.locals.studMode), stubs: res.locals.stubs ?? null };
+      let llmResponse;
+      try {
+        llmResponse = await evaluateSubmissionV2(assignment, submissionDoc, opts);
+    } catch (err: unknown) {
+        logger.warn('assignments-controller: pipeline-adapter evaluateSubmissionV2 failed', String(err));
       // Return submission saved but pipeline failed
       res.status(201).json({ submission_id: submissionDoc._id, pipeline: 'failed' });
       return;
     }
 
-    // Return combined response
-    res.status(201).json({ submission_id: submissionDoc._id, pipeline: 'success', result: llmResult });
+      // Return combined response
+      res.status(201).json({ submission_id: submissionDoc._id, pipeline: 'success', result: llmResponse });
   } catch (error) {
     logger.error('v2 submit handler error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -70,3 +88,43 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
 };
 
 export default { submit };
+
+/**
+ * POST /assignments (v2) - create assignment with strict rubric enforcement
+ */
+export const createAssignment = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const body = (req as Request & { validatedBody: AssignmentCreateDTO }).validatedBody;
+    const authUser = (req as unknown as { user?: { userId: string } }).user;
+    if (!authUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    // Build assignment document compatible with existing Assignment model
+    const doc = await Assignment.create({
+      title: body.title,
+      unit_code: body.unit_code,
+      description: body.description,
+      due_at: new Date(body.due_date),
+      domain: body.domain,
+      rubric: {
+        rubric_id: body.rubric.rubric_id,
+        criteria: body.rubric.criteria.map(c => ({
+          criterion_id: c.criterion_id,
+          name: c.name,
+          description: c.description,
+          performance_descriptors: c.performance_descriptors
+        }))
+      },
+      // record the creating user as owner
+      owner_id: authUser.userId,
+      isPublished: true
+    });
+
+    res.status(201).json({ success: true, assignment: doc });
+  } catch (error) {
+    logger.error('v2 createAssignment error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
