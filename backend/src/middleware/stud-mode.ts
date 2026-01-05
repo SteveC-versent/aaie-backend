@@ -13,7 +13,10 @@ type StudStubs = {
  * Uses dynamic ESM import to avoid `require()`.
  */
 export default async function studMode(req: Request, res: Response, next: NextFunction): Promise<void> {
-  const enabled = String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2';
+  // Only enable STUD_MODE for V2 API and when running in development environment
+  const enabled = String(process.env.STUD_MODE || 'false') === 'true' &&
+                  String(process.env.API_VERSION || '') === 'v2' &&
+                  String(process.env.NODE_ENV || '') === 'development';
   res.locals.studMode = enabled;
   if (enabled) {
     try {

@@ -1,6 +1,5 @@
 import { Request, Response } from 'express';
 import SubmissionV2 from '../../models/v2/Submission.js';
-import RcProfileModel from '../../models/v2/RcProfile.js';
 import AssignmentV2 from '../../models/v2/Assignment.js';
 import { llmPipelineService, LLMEvaluationResponse } from '../../services/llm-pipeline-service.js';
 import { generateRcProfileV2 } from '../../services/pipeline-adapter-v2.js';
@@ -24,8 +23,17 @@ export const reRunRcProfile = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const assignment = await AssignmentV2.findById(submission.assignment_id).lean();
+    let assignment;
+    try {
+      assignment = await AssignmentV2.findById(submission.assignment_id).lean();
+    } catch (err) {
+      logger.error('reRunRcProfile: failed to query AssignmentV2 by id', String(err));
+      res.status(500).json({ error: 'Internal server error' });
+      return;
+    }
+
     if (!assignment) {
+      logger.warn('reRunRcProfile: AssignmentV2 not found for submission', { submissionId, assignment_id: submission.assignment_id });
       res.status(404).json({ error: 'Assignment not found for submission' });
       return;
     }
@@ -51,10 +59,20 @@ export const reRunRcProfile = async (req: Request, res: Response): Promise<void>
     try {
       llmResult = await generateRcProfileV2(assignment, submission, opts);
     } catch (err: unknown) {
-      logger.warn('rc-profile-controller: pipeline-adapter generateRcProfileV2 failed:', String(err));
+      logger.error('rc-profile-controller: generateRcProfileV2 failed:', String(err));
       submission.pipeline_status = 'failed';
       await submission.save();
       res.status(503).json({ error: 'LLM pipeline unavailable', details: String(err) });
+      return;
+    }
+
+    // If STUD_MODE stubs returned an RC profile object directly, use it as-is
+    const llmResultAsRecord = llmResult as unknown as Record<string, unknown>;
+    if (opts.studMode && llmResult && typeof llmResult === 'object' && (('ai_use_pattern' in llmResultAsRecord) || ('chatlog_id' in llmResultAsRecord))) {
+      submission.rc_profile = llmResultAsRecord;
+      submission.pipeline_status = 'success';
+      await submission.save();
+      res.status(200).json(llmResultAsRecord);
       return;
     }
 
@@ -68,7 +86,8 @@ export const reRunRcProfile = async (req: Request, res: Response): Promise<void>
     const rubricScores = (aaieRecord && typeof aaieRecord.rubric_scores === 'object') ? (aaieRecord.rubric_scores as Record<string, unknown>) : undefined;
     const aiFeedback = aaieRecord && typeof aaieRecord.ai_feedback === 'string' ? aaieRecord.ai_feedback as string : undefined;
 
-    const rcProfileDoc = await RcProfileModel.create({
+    // Embed RC profile directly on the submission (v2 MVP)
+    const rcProfilePayload = {
       chatlog_id: submission.chat_log && submission.chat_log.length > 0 ? String(submission._id) : undefined,
       profile_generated_at: new Date(),
       scores: rubricScores ?? undefined,
@@ -76,15 +95,18 @@ export const reRunRcProfile = async (req: Request, res: Response): Promise<void>
       process_notes: aiFeedback ?? undefined,
       indicator_metrics: rubricScores ?? undefined,
       explainability_evidence: { rationale: rationale ?? undefined }
-    });
+    };
 
-      submission.rc_profile = rcProfileDoc.toObject() as unknown as Record<string, unknown>;
+    submission.rc_profile = rcProfilePayload as unknown as Record<string, unknown>;
     submission.pipeline_status = 'success';
+    // Note: metadata.stud_mode is managed centrally in submissions-controller.ts
+
     await submission.save();
 
-    res.status(200).json(rcProfileDoc);
+    res.status(200).json(rcProfilePayload);
   } catch (error) {
-    logger.error('reRunRcProfile error:', error);
+    // Log stack if available to aid debugging
+    logger.error('reRunRcProfile error:', String(error));
     res.status(500).json({ error: 'Internal server error' });
   }
 };

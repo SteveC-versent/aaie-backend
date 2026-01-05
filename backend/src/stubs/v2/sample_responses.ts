@@ -13,7 +13,7 @@ export function getEvaluation(_submission: unknown, _assignment: unknown): LLMEv
       ]
     },
     feedback: {
-      overall_grade: 'B+',
+      overall_grade: 'Good',
       reasoning: 'Solid understanding with room to improve practical examples.',
       criteria: [
         { criterion_id: 'c1', reasoning: 'Clear explanations', rating: 'good' },

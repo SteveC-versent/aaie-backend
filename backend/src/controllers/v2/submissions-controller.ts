@@ -85,10 +85,20 @@ export const updateSubmissionStatus = async (req: Request, res: Response): Promi
       submission.status = body.status;
       if (body.educator_notes !== undefined) submission.set('educator_notes', body.educator_notes as unknown);
       submission.updated_at = new Date();
+      // If running in STUD_MODE, tag the submission metadata
+      try {
+        if ((res.locals && res.locals.studMode)) {
+          submission.set('metadata', { stud_mode: true });
+        }
+      } catch (err) {
+        logger.warn('submissions-controller:updateSubmissionStatus failed to set stud_mode metadata', String(err));
+      }
       await submission.save();
     }
 
-    res.status(200).json({ success: true, submission });
+    // Return the saved submission (including embedded rc_profile if present)
+    const out = await SubmissionV2.findById(submission._id).lean();
+    res.status(200).json({ success: true, submission: out });
   } catch (err) {
     logger.error('updateSubmissionStatus error:', err);
     res.status(500).json({ error: 'Internal server error' });

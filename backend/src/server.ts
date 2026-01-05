@@ -211,7 +211,8 @@ app.get('/health', (req: Request, res: Response) => {
 
 // Interactive API Documentation
 // Guard for rendering the v2 STUD_MODE dev flow in the interactive page
-const showV2DevFlow = String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2' && String(process.env.NODE_ENV || '') !== 'production';
+// Only show the dev flow when explicitly running in development with STUD_MODE and API_VERSION=v2
+const showV2DevFlow = String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2' && String(process.env.NODE_ENV || '') === 'development';
 app.get('/', (req: Request, res: Response) => {
   res.send(`
     <!DOCTYPE html>
@@ -270,18 +271,6 @@ app.get('/', (req: Request, res: Response) => {
                     </div>
                 </div>
             </div>
-
-            ${showV2DevFlow ? `
-            <div class="api-section v2stud-section">
-                <h2> v2 STUD_MODE Dev Flow</h2>
-                <div>
-                    <h4>Isolated v2 dev runner</h4>
-                    <div style="font-size:13px;color:#155;margin-bottom:8px">Runs a minimal create → submit → fetch → evaluate → rc-profile → status sequence against <code>/api/v2</code> endpoints. Safe for dev only.</div>
-                    <button id="v2studRunBtn" class="v2stud-run">Run v2 STUD Flow</button>
-                    <div id="v2studResponse" class="response" style="display:none;margin-top:8px;"></div>
-                </div>
-            </div>
-            ` : ''}
 
             <div class="api-section">
                 <h2> System Status & Health Checks</h2>
@@ -361,6 +350,18 @@ app.get('/', (req: Request, res: Response) => {
                     <strong>Current Token:</strong> <span id="currentToken"></span>
                 </div>
             </div>
+
+            ${showV2DevFlow ? `
+            <div class="api-section v2stud-section">
+                <h2> v2 STUD_MODE Dev Flow</h2>
+                <div>
+                    <h4>Isolated v2 dev runner</h4>
+                    <div style="font-size:13px;color:#155;margin-bottom:8px">Runs a minimal create → submit → fetch → evaluate → rc-profile → status sequence against <code>/api/v2</code> endpoints. Safe for dev only.</div>
+                    <button id="v2studRunBtn" class="v2stud-run">Run v2 STUD Flow</button>
+                    <div id="v2studResponse" class="response" style="display:none;margin-top:8px;"></div>
+                </div>
+            </div>
+            ` : ''}
 
             <div class="api-section">
                 <h2> LLM Pipeline APIs (Real Gemini API)</h2>
@@ -981,7 +982,7 @@ app.get('/', (req: Request, res: Response) => {
                         show({ step: 'created', aid, create: create.payload });
 
                         // 2) Submit (include required student_id)
-                        const submit = await v2Fetch('/api/v2/assignments/' + aid + '/submit', { method: 'POST', body: JSON.stringify({ student_id: 'dev_student_1', student_name: 'Dev Student', final_submission: 'This is a dev submission.' }) });
+                        const submit = await v2Fetch('/api/v2/assignments/' + aid + '/submit', { method: 'POST', body: JSON.stringify({ student_id: 'dev_student_1', student_name: 'Dev Student', final_submission: 'This is a dev submission.', chat_log: [ { role: 'user', message: 'This is a dev submission.' } ] }) });
                         if(!submit.ok) throw submit.payload;
                         const sid = submit.payload?.submission_id || submit.payload?._id || (submit.payload.result && submit.payload.result.id);
                         if(!sid) throw 'submission id missing';
@@ -1865,9 +1866,9 @@ connectDb().then(async (): Promise<void> => {
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'IN-MEMORY' : 'PERSISTENT';
   const port = process.env.PORT || 4000;
   app.listen(port, () => {
-    // Log STUD_MODE if both STUD_MODE and API_VERSION=v2 are set
-    if (String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2') {
-        logger.info('STUD_MODE is ENABLED and API_VERSION=v2 for serving deterministic v2 stubs for development/testing');
+    // Log STUD_MODE if both STUD_MODE and API_VERSION=v2 are set and we're in development
+    if (String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2' && String(process.env.NODE_ENV || '') === 'development') {
+        logger.info('STUD_MODE is ENABLED and API_VERSION=v2 (development mode) for serving deterministic v2 stubs for development/testing');
     }
     logger.info(`AAIE API listening on http://localhost:${port}`);
     logger.info(`Database: ${dbType} MongoDB`);

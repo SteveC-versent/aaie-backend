@@ -11,6 +11,7 @@ export interface SubmissionV2Document extends Document {
   pipeline_status?: 'success' | 'partial_success' | 'failed';
   status?: string;
   educator_notes?: string | null;
+  metadata?: Record<string, unknown> | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -25,6 +26,7 @@ const SubmissionV2Schema = new Schema({
   chat_log: { type: [ChatLogEntry], default: undefined },
   evaluation: { type: Schema.Types.Mixed },
   rc_profile: { type: Schema.Types.Mixed },
+  metadata: { type: Schema.Types.Mixed },
   pipeline_status: { type: String, enum: ['success', 'partial_success', 'failed'] },
   status: { type: String, default: 'submitted' },
   educator_notes: { type: String }

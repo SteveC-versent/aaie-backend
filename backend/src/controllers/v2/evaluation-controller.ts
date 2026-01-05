@@ -51,7 +51,7 @@ export const reRunEvaluation = async (req: Request, res: Response): Promise<void
     } catch (err: unknown) {
       logger.warn('evaluation-controller: pipeline-adapter evaluateSubmissionV2 failed', String(err));
       submission.pipeline_status = 'failed';
-      await submission.save();
+      try { await submission.save(); } catch (e) { logger.warn('evaluation-controller: save failed', String(e)); }
       res.status(503).json({ error: 'LLM pipeline unavailable', details: String(err) });
       return;
     }
@@ -59,6 +59,15 @@ export const reRunEvaluation = async (req: Request, res: Response): Promise<void
     // Persist evaluation results and mark pipeline status
     submission.evaluation = llmResult as unknown as Record<string, unknown>;
     submission.pipeline_status = 'success';
+    // If running in STUD_MODE, tag the submission metadata
+    try {
+      if ((res.locals && res.locals.studMode)) {
+        submission.set('metadata', { stud_mode: true });
+      }
+    } catch (err) {
+      logger.warn('evaluation-controller: failed to set stud_mode metadata', String(err));
+    }
+
     await submission.save();
 
     res.status(200).json(llmResult);

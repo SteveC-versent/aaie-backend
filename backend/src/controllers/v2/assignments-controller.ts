@@ -65,6 +65,17 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
       chat_log: chat_log ?? undefined
     });
 
+    // Tag test submissions when running in STUD_MODE (development only)
+    try {
+      if (res.locals && res.locals.studMode) {
+        submissionDoc.set('metadata', { stud_mode: true });
+        await submissionDoc.save();
+      }
+    } catch (err) {
+      // non-fatal: continue without blocking the flow
+      logger.warn('assignments-controller: failed to tag stud_mode metadata', String(err));
+    }
+
     // Build LLM request payload and map `description` -> `assignment_description`
       // Use pipeline adapter (handles STUD_MODE/stubs and rubric conversion)
       const opts = { studMode: Boolean(res.locals.studMode), stubs: res.locals.stubs ?? null };
@@ -142,6 +153,16 @@ export const getAssignment = async (req: Request, res: Response): Promise<void> 
       }
     }
 
+    // include v2 submissions for this assignment for full visibility
+    try {
+      const submissions = await SubmissionV2.find({ assignment_id: assignment._id }).lean();
+      const assignmentWithSubs = { ...(assignment as Record<string, unknown>), submissions };
+      res.status(200).json({ assignment: assignmentWithSubs });
+      return;
+    } catch (err) {
+      logger.warn('getAssignment: failed to fetch v2 submissions', String(err));
+    }
+
     res.status(200).json({ assignment });
   } catch (err) {
     logger.error('getAssignment error:', err);
@@ -182,6 +203,16 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
       owner_id: authUser.userId,
       isPublished: true
     });
+
+    // If running in STUD_MODE (development), tag the assignment for easy cleanup/identification
+    try {
+      if (res.locals && res.locals.studMode) {
+        doc.set('metadata', { stud_mode: true });
+        await doc.save();
+      }
+    } catch (err) {
+      logger.warn('createAssignment: failed to set stud_mode metadata', String(err));
+    }
 
     res.status(201).json({ success: true, assignment: doc });
   } catch (error) {

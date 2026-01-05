@@ -17,6 +17,7 @@ export interface AssignmentV2Document extends Document {
     }>;
   };
   isPublished?: boolean;
+  metadata?: Record<string, unknown> | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -50,7 +51,8 @@ const AssignmentV2Schema = new Schema({
   domain: { type: String },
   owner_id: { type: Schema.Types.ObjectId, ref: 'User' },
   rubric: { type: RubricSchema, required: true },
-  isPublished: { type: Boolean, default: false }
+  isPublished: { type: Boolean, default: false },
+  metadata: { type: Schema.Types.Mixed }
 }, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
 
 AssignmentV2Schema.index({ domain: 1 });
