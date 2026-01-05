@@ -30,9 +30,12 @@ export async function evaluateSubmissionV2(assignment: unknown, submission: unkn
   const aaieAssignment = (assignment && typeof assignment === 'object') ? assignment as Record<string, unknown> : {};
   const aaieSubmission = (submission && typeof submission === 'object') ? submission as Record<string, unknown> : {};
 
+  // Map frontend -> pipeline: prefer `assignment_description`, fallback to `description`.
+  const prompt = String(aaieAssignment.assignment_description ?? aaieAssignment.description ?? '');
+
   const llmRequest: LLMEvalRequest = {
     domain: String(aaieAssignment.domain ?? 'General'),
-    prompt: String(aaieAssignment.description ?? ''),
+    prompt,
     rubric: llmPipelineService.convertRubricToLLMFormat(aaieAssignment.rubric ?? {}),
     submission: String(aaieSubmission.final_submission ?? aaieSubmission.content ?? ''),
     actual_label: undefined
@@ -65,9 +68,12 @@ export async function generateRcProfileV2(assignment: unknown, submission: unkno
   const aaieAssignment = (assignment && typeof assignment === 'object') ? assignment as Record<string, unknown> : {};
   const aaieSubmission = (submission && typeof submission === 'object') ? submission as Record<string, unknown> : {};
 
+  // Map frontend -> pipeline: prefer `assignment_description`, fallback to `description`.
+  const prompt = String(aaieAssignment.assignment_description ?? aaieAssignment.description ?? '');
+
   const llmRequest: LLMEvalRequest = {
     domain: String(aaieAssignment.domain ?? 'General'),
-    prompt: String(aaieAssignment.description ?? ''),
+    prompt,
     rubric: llmPipelineService.convertRubricToLLMFormat(aaieAssignment.rubric ?? {}),
     submission: String(aaieSubmission.final_submission ?? aaieSubmission.content ?? ''),
     actual_label: undefined

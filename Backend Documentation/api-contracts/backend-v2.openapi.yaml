@@ -1,0 +1,580 @@
+openapi: 3.0.3
+info:
+  title: AAIE Backend API V2
+  description: >
+    Public API contract for Frontend Clients. Implements the V2 Unified Backend Orchestration flow.
+    1. Utility endpoint for PDF text extraction (pre-submission).
+    2. Unified Submission endpoint that auto-triggers Evaluation & RC Profiling.
+    3. Educator review workflow.
+    
+    **Architecture Update (V2):** - System Prompts are now managed internally by the LLM Pipeline.
+    - 'prompt' is removed from Assignment.
+    
+  version: 2.0.0
+  contact:
+    name: AAIE Product Stream
+
+servers:
+  - url: http://localhost:4000/api/v2
+    description: V2 API Root
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # --- Shared & Errors ---
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          example: "Submission not found"
+        details:
+          type: object
+
+    # --- Utility Schemas ---
+    PDFParseRequest:
+      type: object
+      properties:
+        file:
+          type: string
+          format: binary
+          description: PDF file to extract text from.
+
+    PDFParseResponse:
+      type: object
+      properties:
+        extracted_text:
+          type: string
+          description: Raw text content extracted from the PDF.
+        page_count:
+          type: integer
+
+    # --- Domain Schemas (Submission Evaluation & Revision Chain Analysis) ---
+    # Submission Grading and Feedback Generation T32025
+    EvaluationResponse:
+      type: array
+      description: "Array of evaluation results (FG Output Schema)"
+      items:
+        type: object
+        required:
+          - index
+          - quality
+          - authorship
+          - criterion_scores
+          - criterion_feedback
+          - weighted_score_percent
+          - feedback
+        additionalProperties: false
+        properties:
+          index:
+            type: integer
+            minimum: 0
+            example: 1
+          quality:
+            type: string
+            nullable: true
+            description: "Quality classification for this submission (e.g., Excellent, Good, etc.)"
+            example: null
+          authorship:
+            type: string
+            nullable: true
+            description: "Authorship determination: human, ai, or hybrid"
+            example: null
+          criterion_scores:
+            type: object
+            minProperties: 1
+            additionalProperties:
+              type: number
+              minimum: 0
+            description: "Numeric scores per criterion"
+            example:
+              "Conceptual Understanding": 15
+              "Application to Real-World Scenarios": 18
+              "Critical Evaluation": 40
+              "Structure and Academic Writing": 25
+          criterion_feedback:
+            type: object
+            minProperties: 1
+            additionalProperties:
+              type: string
+            description: "Feedback text per criterion"
+            example:
+              "Conceptual Understanding": "The student's prompts show a comprehensive grasp..."
+          weighted_score_percent:
+            type: number
+            minimum: 0
+            maximum: 100
+            example: 98.0
+          feedback:
+            type: string
+            description: "Full holistic feedback text"
+            example: "EDUCATOR FEEDBACK & ACTIONABLE INSIGHTS..."
+            
+    # RC Profiling T32025
+    RcProfileResponse:
+      type: object
+      description: Student Interaction Profile (StudentInteractionProfile)
+      properties:
+        chatlog_id:
+          type: string
+          description: "Uniqe Identifier for Chat Log submission if using a central repository; not significant in unified architecture as one document stores both submission and chat."
+          example: rc_rub_it_0001_123456789_0001
+        profile_generated_at: { type: string, format: date-time, description: Timestamp of profile generation }
+        scores:
+          $ref: '#/components/schemas/RCScores'
+        ai_use_pattern:
+          type: string
+          enum: [generator_only, reviser, planner_checker, mixed]
+          description: Dominant pattern of AI usage based on prompt types
+        process_notes:
+          type: string
+          description: Natural-language summary of student behaviour and interaction pattern
+        indicator_metrics:
+          $ref: '#/components/schemas/RCIndicatorMetrics'
+        explainability_evidence:
+          $ref: '#/components/schemas/RCExplainability'
+
+    RCScores:
+      type: object
+      properties:
+        critical_thinking_score: { type: number, format: float }
+        problem_solving_score: { type: number, format: float }
+        engagement_score: { type: number, format: float }
+
+    RCIndicatorMetrics:
+      type: object
+      description: Raw counts used to compute dimension scores. Suitable for frontend visualization.
+      properties:
+        critical_thinking:
+          type: object
+          properties:
+            explanation_prompts: { type: integer }
+            verification_prompts: { type: integer }
+            comparison_prompts: { type: integer }
+            evidence_prompts: { type: integer }
+        problem_solving:
+          type: object
+          properties:
+            decomposition_prompts: { type: integer }
+            iterative_revision_count: { type: integer }
+            self_proposed_content_turns: { type: integer }
+            feedback_uptake_events: { type: integer }
+        engagement:
+          type: object
+          properties:
+            student_token_ratio: { type: number }
+            student_turn_count: { type: integer }
+            distinct_episode_types: { type: integer }
+            session_time_minutes: { type: number }
+        prompt_type_distribution:
+          type: object
+          description: Counts of prompt types based on rule-based classifier
+          properties:
+            understand_prompt: { type: integer }
+            plan_structure: { type: integer }
+            generate_content: { type: integer }
+            revise_content: { type: integer }
+            polish_language: { type: integer }
+            check_quality: { type: integer }
+
+    RCExplainability:
+      type: object
+      description: Evidence excerpts and confidence scores supporting each dimension and AI Use Pattern SRS FR-3.2.3
+      properties:
+        critical_thinking: 
+          allOf: [{ $ref: '#/components/schemas/EvidenceBlock' }]
+        problem_solving: 
+          allOf: [{ $ref: '#/components/schemas/EvidenceBlock' }]
+        engagement: 
+          allOf: [{ $ref: '#/components/schemas/EvidenceBlock' }]
+        ai_use_pattern: 
+          allOf: [{ $ref: '#/components/schemas/EvidenceBlock' }]
+
+    EvidenceBlock:
+      type: object
+      properties:
+        confidence: { type: number }
+        evidence:
+          type: array
+          items: { type: string }
+
+    # --- Core Workflow Schemas ---
+    # --- V2 Assignment Schema ---
+    AssignmentCreateRequestV2:
+      type: object
+      required: [title, unit_code, due_date, description, domain, rubric]
+      properties:
+        title: 
+          type: string
+        unit_code: 
+          type: string
+        due_date: 
+          type: string
+          format: date-time
+        description: 
+          type: string
+          description: "The Task/Question text. Required for V2 Evaluator Context."
+        domain:
+          type: string
+          description: "Academic domain or discipline, e.g., Information Technology"
+          example: "Information Technology"
+        # v2 still keeps Rubric inside Assignment (Snapshot Pattern)
+        rubric:
+          type: object
+          required: [rubric_id, criteria]
+          additionalProperties: false
+          properties:
+            rubric_id:
+              type: string
+              pattern: ^rub_[a-z_]+_[0-9]{4}$
+              description: "Uniqe Rubric Identifier (If using a rubric repository. Not significant in v2 as we use a snapshot pattern)"
+              example: "rub_it_0001"
+            criteria:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/RubricCriterionV2'
+
+    RubricCriterionV2:
+      type: object
+      required: [criterion_id, name, description, weight, performance_descriptors]
+      additionalProperties: false
+      properties:
+        criterion_id: 
+          type: string
+          example: "c1"
+        name: 
+          type: string
+        description:
+          type: string
+          description: "Explanation of what this criterion measures."
+          example: "Demonstrates deep understanding of the topic."
+        weight: 
+          type: number
+          minimum: 0
+          maximum: 100
+          description: "Must sum to 100 across all criteria"
+        performance_descriptors:
+          type: object
+          required: [excellent, good, average, needs_improvement, poor]
+          additionalProperties: false
+          properties:
+            excellent: { type: string }
+            good: { type: string }
+            average: { type: string }
+            needs_improvement: { type: string }
+            poor: { type: string }
+            
+    AssignmentResponseV2:
+      type: object
+      description: "The fully created assignment object returned by the server."
+      required: [id, title, unit_code, due_date, description, domain, rubric, created_at]
+      properties:
+        id:
+          type: string
+          description: "Unique database identifier (MongoDB _id)"
+          example: "60d5ecb8b487343568912345"
+        title: { type: string }
+        unit_code: { type: string }
+        due_date: { type: string, format: date-time }
+        description: { type: string }
+        domain: { type: string }
+        rubric:
+          type: object
+          properties:
+            rubric_id: { type: string }
+            criteria:
+              type: array
+              items:
+                $ref: '#/components/schemas/RubricCriterionV2'
+        created_at:
+          type: string
+          format: date-time
+          description: "Server timestamp of creation"
+
+    # --- V2 Submission Schema ---
+    SubmissionCreateRequestV2:
+      type: object
+      required: [student_id, final_submission]
+      properties:
+        student_id: { type: string }
+        student_name: { type: string }
+        final_submission:
+          type: string
+          description: "Final submission text (from PDF extraction or manual entry)"
+        chatlog_id:
+          type: string
+          description: Unique ID for the rc chat log submission if using central repository, e.g. AAIE dataset will follow rclog naming convention. Not significant for v2 due to using snapshot pattern.
+          example: rc_rub_it_0001_123456789_0002
+        chat_log:
+          type: array
+          description: "Optional. If present, triggers RC Profile generation."
+          items:
+            type: object
+            required: [role, message]
+            properties:
+              role: { type: string, description: Who sent the message, enum: [user, assistant, system],  }
+              message: { type: string, description: Raw text of the message }
+
+    SubmissionV2Response:
+      type: object
+      description: "Aggregate response containing the submission and its immediate analysis results."
+      properties:
+        # Submission info
+        id:
+          type: string
+          description: "Submission ID - Unique database identifier (MongoDB _id)"
+          example: "60d5ecb8b487343750365498"
+        student_id: { type: string }
+        student_name: { type: string }
+        submitted_at: { type: string, format: date-time }
+        assignment_id: { type: string, example: "60d5ecb8b487343568912345" }
+        assignment_title: { type: string }
+        assignment_unit: { type: string }
+        # Submission status & educators' notes
+        status: 
+          type: string
+          example: "submitted"
+          enum: [submitted, reviewed, needs_followup, archived]
+        educator_notes:
+          type: string
+          nullable: true
+          description: "Manual notes added by the educator."
+        # Submission content
+        final_submission: { type: string }
+        chat_log: 
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              role: { type: string }
+              message: { type: string }
+        # Evaluation and RC Profile Results
+        evaluation:
+          description: "The generated evaluation array. Null if pipeline failed."
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/EvaluationResponse'
+        rc_profile:
+          description: "The generated profile. Null if no chat log or pipeline failed."
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/RcProfileResponse'
+        # Metadata fields
+        # LLM Pipeline Execution Status
+        pipeline_status:
+          type: string
+          enum: [success, partial_success, failed]
+          description: "Indicates if the LLM post-processing succeeded."
+        updated_at: { type: string, format: date-time }
+
+    SubmissionStatusUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [submitted, reviewed, needs_followup, archived]
+        educator_notes:
+          type: string
+          description: "Private notes from the educator or manual feedback override."
+
+security:
+  - BearerAuth: []
+
+paths:
+  # --- 1. Utility  ---
+  # Pre-processing for PDF upload (Step 2 of Flow)
+  /utils/parse-pdf:
+    post:
+      tags: [Utilities]
+      summary: Parse PDF Text
+      description: >
+        Helper endpoint. Extracts text from an uploaded PDF file.
+        Does NOT save a submission. The frontend should populate the 'Student Work' field 
+        with this response to allow user verification before final submission.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PDFParseRequest'
+      responses:
+        '200':
+          description: Text extracted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PDFParseResponse'
+        '400':
+          description: Invalid file format
+        '500':
+          description: Parsing failed
+
+  # --- 2. Assignment Management ---
+  /assignments:
+    post:
+      tags: [Assignments V2]
+      summary: Create Assignment (V2)
+      description: Creates an assignment with strict V2 rubric structure.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignmentCreateRequestV2'
+      responses:
+        '201':
+          description: Assignment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignmentResponseV2'
+        '400':
+          description: Validation Error (Missing description or rubric criteria)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "Validation Failed"
+                details: 
+                  description: "Required for V2 Evaluator Context"
+
+  # --- 3. Unified Submission & Orchestration (Step 3 & 4 of Flow) ---
+  /assignments/{id}/submit:
+    post:
+      tags: [Submissions V2]
+      summary: Submit Assignment (Unified V2)
+      description: >
+        **The Core V2 Workflow Trigger.**
+        1. Saves the submission.
+        2. Automatically triggers LLM Evaluation of submission content using assignment requirements and rubric criterias.
+        3. Automatically triggers RC Profile (if chat_log is present).
+        4. Returns combined results immediately.
+      parameters:
+        - in: path
+          name: id
+          description: Assignment ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionCreateRequestV2'
+      responses:
+        '201':
+          description: Submission accepted & processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionV2Response'
+        '400':
+          description: Invalid input format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Submission saved, but LLM Pipeline rejected content (e.g. Too Long)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Submission saved, but LLM Service Unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # --- 4. Review & Finalize (Step 5 & 6 of the Flow) ---
+  /submissions/{submissionId}:
+    get:
+      tags: [Review Workflow]
+      summary: Get Full Submission Details
+      description: Retrieves Submission + Evaluation + RC Profile.
+      parameters:
+        - in: path
+          name: submissionId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionV2Response'
+
+  /submissions/{submissionId}/status:
+    patch:
+      tags: [Review Workflow]
+      summary: Finalize Grade / Status
+      description: >
+        Step 6 of the workflow. Allows the educator to mark the submission as 'Reviewed' 
+        and add final notes.
+      parameters:
+        - in: path
+          name: submissionId
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionStatusUpdate'
+      responses:
+        '200':
+          description: Status updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionV2Response'
+
+  # --- 5. Manual Re-Run Triggers (Edge Cases) ---
+  /submissions/{submissionId}/evaluate:
+    post:
+      tags: [Manual Triggers]
+      summary: Re-run Evaluation
+      description: Manually triggers evaluation. Useful if the auto-trigger failed or rubric changed.
+      parameters:
+        - in: path
+          name: submissionId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Evaluation successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResponse'
+
+  /submissions/{submissionId}/rc-profile:
+    post:
+      tags: [Manual Triggers]
+      summary: Re-run RC Profile
+      description: Manually triggers profile generation.
+      parameters:
+        - in: path
+          name: submissionId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Profile generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RcProfileResponse'

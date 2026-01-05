@@ -118,7 +118,17 @@ export const listAssignments = async (req: Request, res: Response): Promise<void
       docs = await AssignmentV2.find({ owner_id: authUser.userId }).lean();
     }
 
-    res.status(200).json({ assignments: docs });
+    // Normalize returned assignments: ensure `description` exists (map from `assignment_description` if present)
+    const normalized = (docs as unknown as Record<string, unknown>[]).map(a => {
+      const out = { ...(a as Record<string, unknown>) } as Record<string, unknown>;
+      if (!out.description && out.assignment_description) {
+        out.description = String(out.assignment_description);
+        delete out.assignment_description;
+      }
+      return out;
+    });
+
+    res.status(200).json({ assignments: normalized });
   } catch (err) {
     logger.error('listAssignments error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -156,14 +166,23 @@ export const getAssignment = async (req: Request, res: Response): Promise<void> 
     // include v2 submissions for this assignment for full visibility
     try {
       const submissions = await SubmissionV2.find({ assignment_id: assignment._id }).lean();
-      const assignmentWithSubs = { ...(assignment as Record<string, unknown>), submissions };
+      const assignmentWithSubs = { ...(assignment as Record<string, unknown>), submissions } as Record<string, unknown>;
+      if (!assignmentWithSubs.description && assignmentWithSubs.assignment_description) {
+        assignmentWithSubs.description = String(assignmentWithSubs.assignment_description);
+        delete assignmentWithSubs.assignment_description;
+      }
       res.status(200).json({ assignment: assignmentWithSubs });
       return;
     } catch (err) {
       logger.warn('getAssignment: failed to fetch v2 submissions', String(err));
     }
 
-    res.status(200).json({ assignment });
+    const normalized = { ...(assignment as Record<string, unknown>) } as Record<string, unknown>;
+    if (!normalized.description && normalized.assignment_description) {
+      normalized.description = String(normalized.assignment_description);
+      delete normalized.assignment_description;
+    }
+    res.status(200).json({ assignment: normalized });
   } catch (err) {
     logger.error('getAssignment error:', err);
     res.status(500).json({ error: 'Internal server error' });
