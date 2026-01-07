@@ -975,7 +975,7 @@ app.get('/', (req: Request, res: Response) => {
                     try{
                         show('Starting v2 STUD flow...');
                         // 1) Create assignment (include minimal rubric required by v2 DTO)
-                        const create = await v2Fetch('/api/v2/assignments', { method: 'POST', body: JSON.stringify({ title: 'DEV v2 Assignment', unit_code: 'DEV100', description: 'Dev flow assignment', due_date: new Date(Date.now()+7*24*3600*1000).toISOString(), domain: 'General', rubric: { rubric_id: 'dev_rubric', criteria: [ { criterion_id: 'c1', name: 'Content', description: 'Quality and relevance of content', weight: 100, performance_descriptors: { excellent: 'Excellent demonstration of content', good: 'Good coverage', average: 'Satisfactory', needs_improvement: 'Needs more detail', poor: 'Poor or missing' } } ] } }) });
+                        const create = await v2Fetch('/api/v2/assignments', { method: 'POST', body: JSON.stringify({ title: 'DEV v2 Assignment', unit_code: 'DEV100', description: 'Dev flow assignment', due_at: new Date(Date.now()+7*24*3600*1000).toISOString(), domain: 'General', rubric: { rubric_id: 'dev_rubric', criteria: [ { criterion_id: 'c1', name: 'Content', description: 'Quality and relevance of content', weight: 100, performance_descriptors: { excellent: 'Excellent demonstration of content', good: 'Good coverage', average: 'Satisfactory', needs_improvement: 'Needs more detail', poor: 'Poor or missing' } } ] } }) });
                         if(!create.ok) throw create.payload;
                         const aid = create.payload?.assignment?._id || create.payload?._id || create.payload?.assignment_id;
                         if(!aid) throw 'assignment id missing';

@@ -4,7 +4,7 @@ export interface AssignmentV2Document extends Document {
   title: string;
   unit_code: string;
   description: string;
-  due_date?: Date;
+  due_at?: Date;
   domain?: string;
   rubric: {
     rubric_id: string;
@@ -47,7 +47,7 @@ const AssignmentV2Schema = new Schema({
   title: { type: String, required: true },
   unit_code: { type: String, required: true },
   description: { type: String, required: true },
-  due_date: { type: Date },
+  due_at: { type: Date },
   domain: { type: String },
   owner_id: { type: Schema.Types.ObjectId, ref: 'User' },
   rubric: { type: RubricSchema, required: true },

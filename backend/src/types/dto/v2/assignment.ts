@@ -17,7 +17,7 @@ export const RubricCriterionSchema = z.object({
 export const AssignmentCreateSchema = z.object({
   title: z.string().min(1),
   unit_code: z.string().min(1),
-  due_date: z.string().refine((s) => !Number.isNaN(Date.parse(s)), { message: 'due_date must be an ISO date string' }),
+  due_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), { message: 'due_at must be an ISO date string' }),
   description: z.string().min(1),
   domain: z.string().min(1),
   rubric: z.object({
@@ -39,7 +39,7 @@ export const AssignmentResponseV2Schema = z.object({
   id: z.string(),
   title: z.string(),
   unit_code: z.string(),
-  due_date: z.string(),
+  due_at: z.string(),
   description: z.string(),
   domain: z.string(),
   rubric: z.object({

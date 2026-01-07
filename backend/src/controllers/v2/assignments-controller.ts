@@ -120,15 +120,16 @@ export const listAssignments = async (req: Request, res: Response): Promise<void
 
     // Normalize returned assignments: ensure `description` exists (map from `assignment_description` if present)
     const normalized = (docs as unknown as Record<string, unknown>[]).map(a => {
-      const out = { ...(a as Record<string, unknown>) } as Record<string, unknown>;
-      if (!out.description && out.assignment_description) {
+    const out = { ...(a as Record<string, unknown>) } as Record<string, unknown>;
+    // Ensure `description` exists for frontend without removing `assignment_description`
+    // (pipeline adapter needs `assignment_description`).
+    if (!out.description && out.assignment_description) {
         out.description = String(out.assignment_description);
-        delete out.assignment_description;
-      }
-      return out;
+    }
+    return out;
     });
 
-    res.status(200).json({ assignments: normalized });
+    res.status(200).json(normalized); // return normalized array for frontend compatibility
   } catch (err) {
     logger.error('listAssignments error:', err);
     res.status(500).json({ error: 'Internal server error' });
@@ -180,7 +181,7 @@ export const getAssignment = async (req: Request, res: Response): Promise<void> 
     const normalized = { ...(assignment as Record<string, unknown>) } as Record<string, unknown>;
     if (!normalized.description && normalized.assignment_description) {
       normalized.description = String(normalized.assignment_description);
-      delete normalized.assignment_description;
+      // keep assignment_description for pipeline use
     }
     res.status(200).json({ assignment: normalized });
   } catch (err) {
@@ -206,7 +207,7 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
       title: body.title,
       unit_code: body.unit_code,
       description: body.description,
-      due_date: new Date(body.due_date),
+      due_at: new Date(body.due_at),
       domain: body.domain,
       rubric: {
         rubric_id: body.rubric.rubric_id,
