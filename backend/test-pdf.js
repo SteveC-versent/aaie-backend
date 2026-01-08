@@ -1,5 +1,11 @@
+// Add below eslint-env node so that ESLint recognizes Node globals
+
+/* eslint-env node */
+
+/* eslint no-undef: "off" */
+
 const fs = require('fs');
-const path = require('path');
+// const path = require('path');  // This var is not used in this script, so commented out for reference only
 
 async function testPDFParsing() {
   try {

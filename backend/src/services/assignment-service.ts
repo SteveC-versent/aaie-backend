@@ -1,4 +1,4 @@
-import { JSONAssignment, IAssignment } from '../models/Assignment.js';
+import { Assignment, AssignmentDocument } from '../models/v1/Assignment.js';
 import { JSONLoaderService } from './json-loader.js';
 import { AssignmentData, AssignmentFilter, AssignmentSearchParams } from '../types/assignment.js';
 
@@ -21,13 +21,13 @@ export class AssignmentService {
       for (const assignmentData of assignments) {
         try {
           // Check if assignment already exists
-          const existing = await JSONAssignment.findOne({ 
+          const existing = await Assignment.findOne({ 
             domain: assignmentData.domain 
           });
 
           if (existing) {
             // Update existing assignment
-            await JSONAssignment.findByIdAndUpdate(existing._id, {
+            await Assignment.findByIdAndUpdate(existing._id, {
               ...assignmentData,
               isActive: true,
               updatedAt: new Date()
@@ -35,7 +35,7 @@ export class AssignmentService {
             loaded++;
           } else {
             // Create new assignment
-            const assignment = new JSONAssignment({
+            const assignment = new Assignment({
               ...assignmentData,
               isActive: true,
               createdBy: 'system'
@@ -57,9 +57,9 @@ export class AssignmentService {
   /**
    * Get all assignments with optional filtering
    */
-  async getAssignments(filter: AssignmentFilter = {}): Promise<IAssignment[]> {
+  async getAssignments(filter: AssignmentFilter = {}): Promise<AssignmentDocument[]> {
     try {
-      const query: any = { isActive: true };
+      const query: Record<string, unknown> = { isActive: true };
 
       if (filter.domain) {
         query.domain = filter.domain;
@@ -69,7 +69,7 @@ export class AssignmentService {
         query['submissions.label_type'] = filter.labelType;
       }
 
-      return await JSONAssignment.find(query).sort({ createdAt: -1 });
+      return await Assignment.find(query).sort({ createdAt: -1 });
     } catch (error) {
       throw new Error(`Failed to get assignments: ${error}`);
     }
@@ -78,9 +78,9 @@ export class AssignmentService {
   /**
    * Get assignment by ID
    */
-  async getAssignmentById(id: string): Promise<IAssignment | null> {
+  async getAssignmentById(id: string): Promise<AssignmentDocument | null> {
     try {
-      return await JSONAssignment.findById(id);
+      return await Assignment.findById(id);
     } catch (error) {
       throw new Error(`Failed to get assignment by ID: ${error}`);
     }
@@ -89,9 +89,9 @@ export class AssignmentService {
   /**
    * Get assignments by domain
    */
-  async getAssignmentsByDomain(domain: string): Promise<IAssignment[]> {
+  async getAssignmentsByDomain(domain: string): Promise<AssignmentDocument[]> {
     try {
-      return await JSONAssignment.find({ domain, isActive: true });
+      return await Assignment.find({ domain, isActive: true });
     } catch (error) {
       throw new Error(`Failed to get assignments by domain: ${error}`);
     }
@@ -101,7 +101,7 @@ export class AssignmentService {
    * Search assignments
    */
   async searchAssignments(params: AssignmentSearchParams): Promise<{
-    assignments: IAssignment[];
+    assignments: AssignmentDocument[];
     total: number;
     page: number;
     limit: number;
@@ -111,7 +111,7 @@ export class AssignmentService {
       const limit = params.limit || 10;
       const skip = (page - 1) * limit;
 
-      let query: any = { isActive: true };
+      let query: Record<string, unknown> = { isActive: true };
 
       if (params.query) {
         query = {
@@ -133,11 +133,11 @@ export class AssignmentService {
       }
 
       const [assignments, total] = await Promise.all([
-        JSONAssignment.find(query)
+        Assignment.find(query)
           .skip(skip)
           .limit(limit)
           .sort({ createdAt: -1 }),
-        JSONAssignment.countDocuments(query)
+        Assignment.countDocuments(query)
       ]);
 
       return {
@@ -156,7 +156,7 @@ export class AssignmentService {
    */
   async getAvailableDomains(): Promise<string[]> {
     try {
-      const domains = await JSONAssignment.distinct('domain', { isActive: true });
+      const domains = await Assignment.distinct('domain', { isActive: true });
       return domains.sort();
     } catch (error) {
       throw new Error(`Failed to get available domains: ${error}`);
@@ -173,10 +173,10 @@ export class AssignmentService {
     labelTypeCounts: Record<string, number>;
   }> {
     try {
-      const assignments = await JSONAssignment.find({ isActive: true });
+      const assignments = await Assignment.find({ isActive: true });
       
       const totalAssignments = assignments.length;
-      const domains = [...new Set(assignments.map(a => a.domain))];
+      const domains = [...new Set(assignments.map(a => a.domain).filter((d): d is string => typeof d === 'string'))];
       
       let totalSubmissions = 0;
       const labelTypeCounts: Record<string, number> = {};
@@ -204,9 +204,9 @@ export class AssignmentService {
   /**
    * Create a new assignment
    */
-  async createAssignment(assignmentData: AssignmentData, createdBy: string): Promise<IAssignment> {
+  async createAssignment(assignmentData: AssignmentData, createdBy: string): Promise<AssignmentDocument> {
     try {
-      const assignment = new JSONAssignment({
+      const assignment = new Assignment({
         ...assignmentData,
         isActive: true,
         createdBy
@@ -221,9 +221,9 @@ export class AssignmentService {
   /**
    * Update an assignment
    */
-  async updateAssignment(id: string, updateData: Partial<AssignmentData>): Promise<IAssignment | null> {
+  async updateAssignment(id: string, updateData: Partial<AssignmentData>): Promise<AssignmentDocument | null> {
     try {
-      return await JSONAssignment.findByIdAndUpdate(
+      return await Assignment.findByIdAndUpdate(
         id,
         { ...updateData, updatedAt: new Date() },
         { new: true }
@@ -238,7 +238,7 @@ export class AssignmentService {
    */
   async deleteAssignment(id: string): Promise<boolean> {
     try {
-      const result = await JSONAssignment.findByIdAndUpdate(
+      const result = await Assignment.findByIdAndUpdate(
         id,
         { isActive: false, updatedAt: new Date() }
       );
@@ -252,23 +252,28 @@ export class AssignmentService {
    * Get submissions by label type
    */
   async getSubmissionsByLabelType(labelType: 'AI' | 'Human' | 'Hybrid'): Promise<{
-    assignment: IAssignment;
-    submission: any;
+    assignment: AssignmentDocument;
+    submission: Record<string, unknown> & { label_type?: string };
   }[]> {
     try {
-      const assignments = await JSONAssignment.find({
+      const assignments = await Assignment.find({
         'submissions.label_type': labelType,
         isActive: true
       });
 
-      const results: { assignment: IAssignment; submission: any }[] = [];
+      const results: { assignment: AssignmentDocument; submission: Record<string, unknown> & { label_type?: string } }[] = [];
 
       assignments.forEach(assignment => {
-        assignment.submissions
-          .filter(sub => sub.label_type === labelType)
-          .forEach(submission => {
-            results.push({ assignment, submission });
-          });
+        const subs = Array.isArray(assignment.submissions) ? assignment.submissions as unknown[] : [];
+        subs
+            .filter((sub): sub is Record<string, unknown> & { label_type?: string } => {
+              if (typeof sub !== 'object' || sub === null) return false;
+              const s = sub as Record<string, unknown>;
+              return 'label_type' in s && String(s['label_type']) === labelType;
+            })
+            .forEach(submission => {
+              results.push({ assignment, submission });
+            });
       });
 
       return results;

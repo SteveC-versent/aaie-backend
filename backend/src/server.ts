@@ -1,6 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
-import mongoose, { Document, Schema } from 'mongoose';
+import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import dotenv from 'dotenv';
@@ -8,13 +8,14 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { AIService } from './ai-service.js';
+import logger from './utils/logger.js';
 
 // Load environment variables
 dotenv.config();
 
 // LLM Pipeline Configuration
 const LLM_PIPELINE_URL = process.env.LLM_PIPELINE_URL || 'http://localhost:8000';
-console.log(`LLM Pipeline URL: ${LLM_PIPELINE_URL}`);
+logger.info(`LLM Pipeline URL: ${LLM_PIPELINE_URL}`);
 
 const app = express();
 app.use(cors());
@@ -37,12 +38,15 @@ const storage = multer.diskStorage({
   }
 });
 
-const fileFilter = (req: any, file: any, cb: any) => {
+const fileFilter = (req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback): void => {
   // Allow only image files
   if (file.mimetype.startsWith('image/')) {
     cb(null, true);
   } else {
-    cb(new Error('Only image files are allowed!'), false);
+    // Reject non-image files (provide false to indicate rejection).
+    // Some multer type definitions are strict about the error parameter,
+    // so pass `null` for the error and `false` for accept to avoid type errors.
+    cb(null, false);
   }
 };
 
@@ -50,203 +54,47 @@ const upload = multer({
   storage: storage,
   fileFilter: fileFilter,
   limits: {
-    fileSize: 5 * 1024 * 1024 // 5MB limit
+    fileSize: 5 * 1024 * 1024, // 5MB limit
   }
 });
 
 // Serve uploaded files statically
 app.use('/uploads', express.static(uploadsDir));
 
-// Simple in-memory token storage
-const tokens = new Map<string, { userId: string; role: string; email: string }>();
+// Token auth extracted to middleware/token-auth
+import { tokens, authMiddleware as tokenAuthMiddleware } from './middleware/token-auth.js';
 
-// Type definitions
-interface UserDocument extends Document {
-  email: string;
-  password: string;
-  name: string;
-  role: 'educator' | 'admin';
-  institution?: string;
-  profile_picture?: string;
-  profile_image?: string;
-  isActive: boolean;
-  lastLogin?: Date;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface AssignmentDocument extends Document {
-  title: string;
-  unit_code: string;
-  description?: string;
-  due_at: Date;
-  owner_id: mongoose.Types.ObjectId;
-  prompt_text?: string;
-  rubric_criteria?: any;
-  isPublished: boolean;
-  maxSubmissions: number;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface SubmissionDocument extends Document {
-  assignment_id: mongoose.Types.ObjectId;
-  student_id: string;
-  student_name?: string;
-  content?: string;
-  file_url?: string;
-  status: 'draft' | 'submitted' | 'reviewed' | 'needs_followup' | 'archived';
-  chat_log?: string;
-  prompt_text?: string;
-  submitted_at?: Date;
-  reviewed_at?: Date;
-  reviewed_by?: mongoose.Types.ObjectId;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface EvaluationDocument extends Document {
-  submission_id: mongoose.Types.ObjectId;
-  classification: 'Human' | 'AI' | 'Hybrid';
-  confidence: number;
-  rubric_scores: any;
-  llm_feedback?: string;
-  teacher_notes?: string;
-  evaluation_history: Array<{
-    timestamp: Date;
-    classification: string;
-    confidence: number;
-    rubric_scores: any;
-    llm_feedback?: string;
-    teacher_notes?: string;
-  }>;
-  published_at?: Date;
-  evaluated_by?: mongoose.Types.ObjectId;
-  created_at: Date;
-  updated_at: Date;
-}
-
-interface FileDocument extends Document {
-  filename: string;
-  original_name: string;
-  mime_type: string;
-  size: number;
-  uploaded_by: mongoose.Types.ObjectId;
-  assignment_id?: mongoose.Types.ObjectId;
-  submission_id?: mongoose.Types.ObjectId;
-  file_path: string;
-  isPublic: boolean;
-  download_count: number;
-  created_at: Date;
-  updated_at: Date;
-}
+// Type definitions (import `User`; index imports register models as a side effect)
+import { User } from './models/v1';
 
 interface AuthenticatedRequest extends Request {
   user?: { userId: string; role: string; email: string };
 }
-
+    
 // Connect to MongoDB
 async function connectDb(): Promise<void> {
   try {
     const useInMemory = process.env.USE_IN_MEMORY_DB === 'true';
     
-    if (useInMemory) {
+      if (useInMemory) {
       // Use in-memory database for development/testing
       const memoryServer = await MongoMemoryServer.create();
       const memUri = memoryServer.getUri();
       await mongoose.connect(memUri);
-      console.log('Connected to in-memory MongoDB');
+      logger.info('Connected to in-memory MongoDB');
     } else {
       // Use real MongoDB database
       const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/aaie';
       await mongoose.connect(mongoUri);
-      console.log(`Connected to MongoDB at ${mongoUri}`);
+      logger.info(`Connected to MongoDB at ${mongoUri}`);
     }
   } catch (err) {
-    console.error('DB connection failed:', (err as Error).message);
+    logger.error('DB connection failed:', (err as Error).message);
     process.exit(1);
   }
 }
 
-// Models
-const UserSchema = new Schema({
-  email: { type: String, required: true, unique: true, lowercase: true },
-  password: { type: String, required: true },
-  name: { type: String, required: true, trim: true },
-  role: { type: String, enum: ['educator', 'admin'], default: 'educator' },
-  institution: { type: String, trim: true },
-  profile_picture: { type: String },
-  profile_image: { type: String },
-  isActive: { type: Boolean, default: true },
-  lastLogin: { type: Date },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const AssignmentSchema = new Schema({
-  title: { type: String, required: true, trim: true },
-  unit_code: { type: String, required: true, trim: true },
-  description: { type: String, trim: true },
-  due_at: { type: Date, required: true },
-  owner_id: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  prompt_text: { type: String, trim: true },
-  rubric_criteria: { type: Object },
-  isPublished: { type: Boolean, default: false },
-  maxSubmissions: { type: Number, default: 1 },
-  status: { type: String, enum: ['active', 'closed'], default: 'active' },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const SubmissionSchema = new Schema({
-  assignment_id: { type: Schema.Types.ObjectId, ref: 'Assignment', required: true },
-  student_id: { type: String, required: true, trim: true },
-  student_name: { type: String, trim: true },
-  content: { type: String },
-  file_url: { type: String },
-  status: { type: String, enum: ['draft', 'submitted', 'reviewed', 'needs_followup', 'archived'], default: 'draft' },
-  chat_log: { type: String },
-  prompt_text: { type: String },
-  submitted_at: { type: Date },
-  reviewed_at: { type: Date },
-  reviewed_by: { type: Schema.Types.ObjectId, ref: 'User' },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const EvaluationSchema = new Schema({
-  submission_id: { type: Schema.Types.ObjectId, ref: 'Submission', required: true, unique: true },
-  classification: { type: String, enum: ['Human', 'AI', 'Hybrid'], required: true },
-  confidence: { type: Number, required: true, min: 0, max: 1 },
-  rubric_scores: { type: Object, default: {} },
-  llm_feedback: { type: String },
-  teacher_notes: { type: String },
-  evaluation_history: [{ 
-    timestamp: { type: Date, default: Date.now },
-    classification: String,
-    confidence: Number,
-    rubric_scores: Object,
-    llm_feedback: String,
-    teacher_notes: String
-  }],
-  published_at: { type: Date },
-  evaluated_by: { type: Schema.Types.ObjectId, ref: 'User' },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const FileSchema = new Schema({
-  filename: { type: String, required: true },
-  original_name: { type: String, required: true },
-  mime_type: { type: String, required: true },
-  size: { type: Number, required: true },
-  uploaded_by: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-  assignment_id: { type: Schema.Types.ObjectId, ref: 'Assignment' },
-  submission_id: { type: Schema.Types.ObjectId, ref: 'Submission' },
-  file_path: { type: String, required: true },
-  isPublic: { type: Boolean, default: false },
-  download_count: { type: Number, default: 0 },
-}, { timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } });
-
-const User = mongoose.model<UserDocument>('User', UserSchema);
-const Assignment = mongoose.model<AssignmentDocument>('Assignment', AssignmentSchema);
-const Submission = mongoose.model<SubmissionDocument>('Submission', SubmissionSchema);
-const Evaluation = mongoose.model<EvaluationDocument>('Evaluation', EvaluationSchema);
-const File = mongoose.model<FileDocument>('File', FileSchema);
-
-// Models will be initialized after routes are imported
+// Models loaded from `models/v1`
 
 // Mock AI Service - DISABLED (using real AIService now)
 /* class MockAIService {
@@ -335,24 +183,10 @@ const File = mongoose.model<FileDocument>('File', FileSchema);
 } */
 
 const aiService = AIService.getInstance();
-
+    
 // Middleware
-const authMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
-  const token = req.header('Authorization')?.replace('Bearer ', '');
-  if (!token) {
-    res.status(401).json({ error: 'No token provided' });
-    return;
-  }
-  
-  const userData = tokens.get(token);
-  if (!userData) {
-    res.status(401).json({ error: 'Invalid token' });
-    return;
-  }
-  
-  req.user = userData;
-  next();
-};
+// Reuse token-auth middleware
+const authMiddleware = tokenAuthMiddleware as unknown as (req: AuthenticatedRequest, res: Response, next: NextFunction) => void;
 
 const adminMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
   if (req.user?.role !== 'admin') {
@@ -366,7 +200,7 @@ const adminMiddleware = (req: AuthenticatedRequest, res: Response, next: NextFun
 app.get('/health', (req: Request, res: Response) => {
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'in-memory' : 'persistent';
   res.json({
-    ok: true,
+      ok: true,
     timestamp: new Date().toISOString(),
     environment: dbType,
     llmService: 'real-gemini-api',
@@ -1084,7 +918,7 @@ app.get('/', (req: Request, res: Response) => {
                                ' of ' + Object.keys(results.tests).length + ' tests passed';
                 
                 alert('Integration Test Complete!\\n\\n' + summary + '\\n\\nCheck console for detailed results.');
-                console.log('Integration Test Results:', results);
+                logger.info('Integration Test Results:', results);
             }
 
             async function makeRequest(url, options = {}) {
@@ -1556,7 +1390,7 @@ app.post('/llm/classify', async (req: Request, res: Response) => {
       classification: classification.classification,
       confidence: classification.confidence
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Classification failed' });
   }
 });
@@ -1571,7 +1405,7 @@ app.post('/llm/rubric-score', async (req: Request, res: Response) => {
       authenticity: evaluation.rubric_scores?.authenticity || 3,
       writing_style: evaluation.rubric_scores?.writing_style || 3
     });
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Rubric scoring failed' });
   }
 });
@@ -1581,7 +1415,7 @@ app.post('/llm/generate-feedback', async (req: Request, res: Response) => {
     const { student_submission, domain } = req.body;
     const evaluation = await aiService.evaluateSubmission(student_submission || '', domain || 'accounting');
     res.json({ llm_feedback: evaluation.ai_feedback });
-  } catch (error) {
+  } catch {
     res.status(500).json({ error: 'Feedback generation failed' });
   }
 });
@@ -1616,13 +1450,14 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
     });
     
     const token = Math.random().toString(36).substring(2) + Date.now().toString(36);
-    tokens.set(token, { userId: (user as any)._id.toString(), role: user.role, email: user.email });
+    const userId = String((user as unknown as { _id?: unknown })._id ?? '');
+    tokens.set(token, { userId, role: user.role, email: user.email });
     
     res.status(201).json({
       token,
       role: user.role,
       user: {
-        id: (user as any)._id,
+        id: String((user as unknown as { _id?: unknown })._id ?? ''),
         email: user.email,
         name: user.name,
         role: user.role,
@@ -1633,7 +1468,7 @@ app.post('/api/auth/register', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
-    console.error('Registration error:', error);
+    logger.error('Registration error:', error);
     res.status(500).json({ error: 'Registration failed' });
   }
 });
@@ -1661,13 +1496,14 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
     await user.save();
     
     const token = Math.random().toString(36).substring(2) + Date.now().toString(36);
-    tokens.set(token, { userId: (user as any)._id.toString(), role: user.role, email: user.email });
+    const userId = String((user as unknown as { _id?: unknown })._id ?? '');
+    tokens.set(token, { userId, role: user.role, email: user.email });
     
     res.json({
       token,
       role: user.role,
       user: {
-        id: (user as any)._id,
+        id: userId,
         email: user.email,
         name: user.name,
         role: user.role,
@@ -1678,7 +1514,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       }
     });
   } catch (error) {
-    console.error('Login error:', error);
+    logger.error('Login error:', error);
     res.status(500).json({ error: 'Login failed' });
   }
 });
@@ -1701,7 +1537,7 @@ app.get('/api/auth/me', authMiddleware, async (req: AuthenticatedRequest, res: R
       lastLogin: user.lastLogin
     });
   } catch (error) {
-    console.error('Get user error:', error);
+    logger.error('Get user error:', error);
     res.status(500).json({ error: 'Failed to get user details' });
   }
 });
@@ -1741,7 +1577,7 @@ app.post('/api/auth/profile/upload-image', authMiddleware, upload.single('profil
       }
     });
   } catch (error) {
-    console.error('Upload profile image error:', error);
+    logger.error('Upload profile image error:', error);
     res.status(500).json({ error: 'Failed to upload profile image' });
   }
 });
@@ -1756,7 +1592,7 @@ app.put('/api/auth/profile', authMiddleware, async (req: AuthenticatedRequest, r
     }
     
     // Only allow updating name, institution, email, and profile_picture, role can only be changed by admins
-    const updateData: any = {
+    const updateData: Record<string, unknown> = {
       name: name.trim(),
     };
     
@@ -1809,539 +1645,8 @@ app.put('/api/auth/profile', authMiddleware, async (req: AuthenticatedRequest, r
       lastLogin: user.lastLogin
     });
   } catch (error) {
-    console.error('Update profile error:', error);
+    logger.error('Update profile error:', error);
     res.status(500).json({ error: 'Failed to update profile' });
-  }
-});
-
-// Assignment APIs
-app.post('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { title, unit_code, description, due_at, prompt_text, rubric_criteria } = req.body;
-    
-    if (!title || !unit_code || !due_at) {
-      return res.status(400).json({ error: 'Title, unit code, and due date are required' });
-    }
-    
-    const assignment = await Assignment.create({
-      title,
-      unit_code,
-      description,
-      due_at,
-      owner_id: req.user!.userId,
-      prompt_text,
-      rubric_criteria
-    });
-    
-    const assignmentData = assignment.toObject();
-    res.status(201).json({ ...assignmentData, id: assignmentData._id });
-  } catch (error) {
-    console.error('Create assignment error:', error);
-    res.status(500).json({ error: 'Failed to create assignment' });
-  }
-});
-
-app.get('/api/assignments', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { status } = req.query;
-    
-    // Build filter object
-    const filter: any = { owner_id: req.user!.userId };
-    if (status) {
-      filter.status = status;
-    }
-    
-    const assignments = await Assignment.find(filter)
-      .sort({ created_at: -1 });
-    
-    const withCounts = await Promise.all(assignments.map(async (a) => {
-      const count = await Submission.countDocuments({ assignment_id: a._id });
-      const assignment = a.toObject();
-      return { 
-        ...assignment, 
-        id: assignment._id,
-        submissionCount: count
-      };
-    }));
-    
-    res.json(withCounts);
-  } catch (error) {
-    console.error('Get assignments error:', error);
-    res.status(500).json({ error: 'Failed to fetch assignments' });
-  }
-});
-
-// Get assignment by ID
-app.get('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const assignment = await Assignment.findOne({
-      _id: req.params.id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(404).json({ error: 'Assignment not found' });
-    }
-    
-    // Calculate submission count
-    const submissionCount = await Submission.countDocuments({ assignment_id: assignment._id });
-    
-    const assignmentData = assignment.toObject();
-    res.json({ 
-      ...assignmentData, 
-      id: assignmentData._id,
-      submissionCount: submissionCount
-    });
-  } catch (error) {
-    console.error('Get assignment error:', error);
-    res.status(500).json({ error: 'Failed to fetch assignment' });
-  }
-});
-
-// Update assignment
-app.put('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const assignment = await Assignment.findOneAndUpdate(
-      { _id: req.params.id, owner_id: req.user!.userId },
-      req.body,
-      { new: true }
-    );
-    
-    if (!assignment) {
-      return res.status(404).json({ error: 'Assignment not found' });
-    }
-    
-    const assignmentData = assignment.toObject();
-    res.json({ ...assignmentData, id: assignmentData._id });
-  } catch (error) {
-    console.error('Update assignment error:', error);
-    res.status(500).json({ error: 'Failed to update assignment' });
-  }
-});
-
-// Delete assignment
-app.delete('/api/assignments/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const assignment = await Assignment.findOneAndDelete({
-      _id: req.params.id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(404).json({ error: 'Assignment not found' });
-    }
-    
-    // Delete related submissions and evaluations
-    const submissions = await Submission.find({ assignment_id: req.params.id });
-    const submissionIds = submissions.map(s => s._id);
-    
-    await Evaluation.deleteMany({ submission_id: { $in: submissionIds } });
-    await Submission.deleteMany({ assignment_id: req.params.id });
-    await File.deleteMany({ assignment_id: req.params.id });
-    
-    res.status(204).end();
-  } catch (error) {
-    console.error('Delete assignment error:', error);
-    res.status(500).json({ error: 'Failed to delete assignment' });
-  }
-});
-
-app.post('/api/assignments/:id/submit', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { student_id, student_name, content, domain, file_url, chat_log } = req.body;
-    
-    if (!student_id || !content) {
-      return res.status(400).json({ error: 'Student ID and content are required' });
-    }
-    
-    const assignment = await Assignment.findOne({
-      _id: req.params.id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(404).json({ error: 'Assignment not found' });
-    }
-    
-    const submission = await Submission.create({
-      assignment_id: new mongoose.Types.ObjectId(req.params.id),
-      student_id,
-      student_name,
-      content,
-      file_url,
-      chat_log,
-      prompt_text: assignment.prompt_text,
-      status: 'submitted',
-      submitted_at: new Date()
-    });
-    
-    // Run LLM evaluation
-    try {
-      // Ensure the domain is valid for the LLM pipeline
-      const validDomains = ['accounting', 'engineering', 'it', 'psychology', 'teaching'];
-      const selectedDomain = domain && validDomains.includes(domain.toLowerCase()) 
-        ? domain.toLowerCase() 
-        : (assignment.unit_code && validDomains.includes(assignment.unit_code.toLowerCase()) 
-          ? assignment.unit_code.toLowerCase() 
-          : 'accounting'); // Default to accounting if invalid domain
-      
-      const aiEvaluation = await aiService.evaluateSubmission(content || '', selectedDomain, 'Evaluate this submission for quality and authenticity', {
-        rubric_id: 'comprehensive_evaluation',
-        criteria: [
-          { criterion_id: 'content_quality', name: 'Content Quality', description: 'Overall quality of content' },
-          { criterion_id: 'authenticity', name: 'Authenticity', description: 'Likelihood of human authorship' },
-          { criterion_id: 'writing_style', name: 'Writing Style', description: 'Consistency and naturalness of writing' }
-        ]
-      });
-      
-      const evaluation = {
-        submission_id: submission._id,
-        classification: aiEvaluation.classification.classification,
-        confidence: aiEvaluation.classification.confidence,
-        rubric_scores: aiEvaluation.rubric_scores,
-        llm_feedback: aiEvaluation.ai_feedback,
-        evaluated_by: req.user!.userId,
-        evaluation_history: [{
-          timestamp: new Date(),
-          classification: aiEvaluation.classification.classification,
-          confidence: aiEvaluation.classification.confidence,
-          rubric_scores: aiEvaluation.rubric_scores,
-          llm_feedback: aiEvaluation.ai_feedback
-        }]
-      };
-      
-      await Evaluation.create(evaluation);
-    } catch (error) {
-      console.error('LLM evaluation failed:', error);
-      await Evaluation.create({
-        submission_id: submission._id,
-        classification: 'Human',
-        confidence: 0.7,
-        rubric_scores: { conceptual: 3, application: 3, evaluation: 3, writing: 3 },
-        llm_feedback: 'Evaluation pending. Please review manually.',
-        evaluated_by: req.user!.userId,
-        evaluation_history: []
-      });
-    }
-    
-    const submissionData = submission.toObject();
-    res.status(201).json({ ...submissionData, id: submissionData._id });
-  } catch (error) {
-    console.error('Submit assignment error:', error);
-    res.status(500).json({ error: 'Failed to submit assignment' });
-  }
-});
-
-// Submission APIs
-app.get('/api/submissions', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userAssignments = await Assignment.find({ owner_id: req.user!.userId }).select('_id');
-    const assignmentIds = userAssignments.map(a => a._id);
-    
-    // Check if assignment filter is provided
-    const assignmentFilter = req.query.assignment as string;
-    let queryFilter: any = { assignment_id: { $in: assignmentIds } };
-    
-    // If assignment filter is provided, filter by specific assignment
-    if (assignmentFilter) {
-      // Verify the assignment belongs to the user
-      const targetAssignment = await Assignment.findOne({
-        _id: assignmentFilter,
-        owner_id: req.user!.userId
-      });
-      
-      if (!targetAssignment) {
-        return res.status(404).json({ error: 'Assignment not found or access denied' });
-      }
-      
-      queryFilter = { assignment_id: assignmentFilter };
-    }
-    
-    const submissions = await Submission.find(queryFilter)
-      .sort({ created_at: -1 })
-      .populate('assignment_id', 'title unit_code');
-    
-    const result = await Promise.all(submissions.map(async (s) => {
-      const evalDoc = await Evaluation.findOne({ submission_id: s._id });
-      const submission = s.toObject();
-      return {
-        ...submission,
-        id: submission._id,
-        assignment_id: s.assignment_id._id || s.assignment_id, // Use the original ID, not the populated object
-        assignment: s.assignment_id
-          ? { title: (s.assignment_id as any).title, unit_code: (s.assignment_id as any).unit_code }
-          : undefined,
-        evaluation: evalDoc
-          ? {
-              classification: evalDoc.classification,
-              confidence: evalDoc.confidence,
-              rubric_scores: evalDoc.rubric_scores,
-              llm_feedback: evalDoc.llm_feedback,
-              teacher_notes: evalDoc.teacher_notes,
-              evaluation_history: evalDoc.evaluation_history
-            }
-          : null,
-      };
-    }));
-    
-    res.json(result);
-  } catch (error) {
-    console.error('Get submissions error:', error);
-    res.status(500).json({ error: 'Failed to fetch submissions' });
-  }
-});
-
-app.get('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const submission = await Submission.findById(req.params.id)
-      .populate('assignment_id');
-    
-    if (!submission) {
-      return res.status(404).json({ error: 'Submission not found' });
-    }
-    
-    const assignment = await Assignment.findOne({
-      _id: submission.assignment_id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    
-    const evaluation = await Evaluation.findOne({ submission_id: submission._id });
-    const submissionData = submission.toObject();
-    
-    res.json({
-      ...submissionData,
-      id: submissionData._id,
-      assignment_id: submission.assignment_id._id || submission.assignment_id, // Use the original ID, not the populated object
-      assignment: submission.assignment_id
-        ? { title: (submission.assignment_id as any).title, unit_code: (submission.assignment_id as any).unit_code }
-        : undefined,
-      evaluation: evaluation ? {
-        classification: evaluation.classification,
-        confidence: evaluation.confidence,
-        rubric_scores: evaluation.rubric_scores,
-        llm_feedback: evaluation.llm_feedback,
-        teacher_notes: evaluation.teacher_notes,
-        evaluation_history: evaluation.evaluation_history
-      } : null
-    });
-  } catch (error) {
-    console.error('Get submission error:', error);
-    res.status(500).json({ error: 'Failed to fetch submission' });
-  }
-});
-
-app.patch('/api/submissions/:id/status', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { status, teacher_notes } = req.body;
-    
-    if (!status || !['draft', 'submitted', 'reviewed', 'needs_followup', 'archived'].includes(status)) {
-      return res.status(400).json({ error: 'Invalid status' });
-    }
-    
-    const submission = await Submission.findById(req.params.id);
-    if (!submission) {
-      return res.status(404).json({ error: 'Submission not found' });
-    }
-    
-    const assignment = await Assignment.findOne({
-      _id: submission.assignment_id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    
-    // Update submission status
-    submission.status = status;
-    submission.reviewed_at = new Date();
-    submission.reviewed_by = new mongoose.Types.ObjectId(req.user!.userId);
-    await submission.save();
-    
-    // Update or create evaluation with teacher notes
-    let evaluation = await Evaluation.findOne({ submission_id: submission._id });
-    if (!evaluation) {
-      evaluation = new Evaluation({
-        submission_id: submission._id,
-        classification: 'Human', // Default classification
-        confidence: 1.0,
-        rubric_scores: {},
-        teacher_notes: teacher_notes || '',
-        evaluated_by: new mongoose.Types.ObjectId(req.user!.userId)
-      });
-    } else {
-      if (teacher_notes !== undefined) {
-        evaluation.teacher_notes = teacher_notes;
-      }
-      evaluation.evaluated_by = new mongoose.Types.ObjectId(req.user!.userId);
-    }
-    await evaluation.save();
-    
-    // Populate the evaluation data for the response
-    const submissionData = submission.toObject();
-    const evaluationData = evaluation.toObject();
-    
-    res.json({ 
-      ...submissionData, 
-      id: submissionData._id,
-      evaluation: {
-        classification: evaluationData.classification,
-        confidence: evaluationData.confidence,
-        rubric_scores: evaluationData.rubric_scores,
-        llm_feedback: evaluationData.llm_feedback,
-        teacher_notes: evaluationData.teacher_notes,
-        evaluation_history: evaluationData.evaluation_history
-      }
-    });
-  } catch (error) {
-    console.error('Update status error:', error);
-    res.status(500).json({ error: 'Failed to update status' });
-  }
-});
-
-// Update AI feedback
-app.patch('/api/submissions/:id/ai-feedback', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { llm_feedback } = req.body;
-    
-    if (llm_feedback === undefined) {
-      return res.status(400).json({ error: 'AI feedback is required' });
-    }
-    
-    const submission = await Submission.findById(req.params.id);
-    if (!submission) {
-      return res.status(404).json({ error: 'Submission not found' });
-    }
-    
-    // Verify user owns the assignment
-    const assignment = await Assignment.findOne({
-      _id: submission.assignment_id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    
-    // Update or create evaluation with AI feedback
-    let evaluation = await Evaluation.findOne({ submission_id: submission._id });
-    if (!evaluation) {
-      evaluation = new Evaluation({
-        submission_id: submission._id,
-        classification: 'Human', // Default classification
-        confidence: 1.0,
-        rubric_scores: {},
-        llm_feedback: llm_feedback,
-        evaluated_by: new mongoose.Types.ObjectId(req.user!.userId)
-      });
-    } else {
-      evaluation.llm_feedback = llm_feedback;
-      evaluation.evaluated_by = new mongoose.Types.ObjectId(req.user!.userId);
-      
-      // Add to evaluation history
-      evaluation.evaluation_history.push({
-        timestamp: new Date(),
-        classification: evaluation.classification,
-        confidence: evaluation.confidence,
-        rubric_scores: evaluation.rubric_scores,
-        llm_feedback: llm_feedback,
-        teacher_notes: evaluation.teacher_notes
-      });
-    }
-    await evaluation.save();
-    
-    const evaluationData = evaluation.toObject();
-    res.json({
-      llm_feedback: evaluationData.llm_feedback,
-      evaluation_history: evaluationData.evaluation_history
-    });
-  } catch (error) {
-    console.error('Update AI feedback error:', error);
-    res.status(500).json({ error: 'Failed to update AI feedback' });
-  }
-});
-
-// Update submission
-app.put('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const submission = await Submission.findById(req.params.id);
-    if (!submission) {
-      return res.status(404).json({ error: 'Submission not found' });
-    }
-    
-    // Verify user owns the assignment
-    const assignment = await Assignment.findOne({
-      _id: submission.assignment_id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    
-    // Update submission fields
-    const allowedFields = ['student_id', 'student_name', 'content', 'file_url', 'chat_log', 'status'];
-    const updateData: any = {};
-    
-    for (const field of allowedFields) {
-      if (req.body[field] !== undefined) {
-        updateData[field] = req.body[field];
-      }
-    }
-    
-    // If status is being updated, add teacher notes if provided
-    if (req.body.status && req.body.teacher_notes) {
-      const evaluation = await Evaluation.findOne({ submission_id: submission._id });
-      if (evaluation) {
-        evaluation.teacher_notes = req.body.teacher_notes;
-        await evaluation.save();
-      }
-    }
-    
-    const updatedSubmission = await Submission.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      { new: true }
-    );
-    
-    const submissionData = updatedSubmission!.toObject();
-    res.json({ ...submissionData, id: submissionData._id });
-  } catch (error) {
-    console.error('Update submission error:', error);
-    res.status(500).json({ error: 'Failed to update submission' });
-  }
-});
-
-// Delete submission
-app.delete('/api/submissions/:id', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const submission = await Submission.findById(req.params.id);
-    if (!submission) {
-      return res.status(404).json({ error: 'Submission not found' });
-    }
-    
-    // Verify user owns the assignment
-    const assignment = await Assignment.findOne({
-      _id: submission.assignment_id,
-      owner_id: req.user!.userId
-    });
-    
-    if (!assignment) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-    
-    await Evaluation.deleteOne({ submission_id: submission._id });
-    await Submission.deleteOne({ _id: submission._id });
-    await File.deleteMany({ submission_id: submission._id });
-    
-    res.status(204).end();
-  } catch (error) {
-    console.error('Delete submission error:', error);
-    res.status(500).json({ error: 'Failed to delete submission' });
   }
 });
 
@@ -2359,7 +1664,7 @@ app.get('/api/users', authMiddleware, adminMiddleware, async (req: Authenticated
       created_at: user.created_at
     })));
   } catch (error) {
-    console.error('Get users error:', error);
+    logger.error('Get users error:', error);
     res.status(500).json({ error: 'Failed to fetch users' });
   }
 });
@@ -2381,7 +1686,7 @@ app.get('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authentic
       created_at: user.created_at
     });
   } catch (error) {
-    console.error('Get user error:', error);
+    logger.error('Get user error:', error);
     res.status(500).json({ error: 'Failed to fetch user' });
   }
 });
@@ -2390,7 +1695,7 @@ app.put('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authentic
   try {
     const { name, email, role, institution } = req.body;
     
-    const updateData: any = {};
+    const updateData: Record<string, unknown> = {};
     if (name) updateData.name = name;
     if (email) updateData.email = email;
     if (role) updateData.role = role;
@@ -2416,7 +1721,7 @@ app.put('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authentic
       created_at: user.created_at
     });
   } catch (error) {
-    console.error('Update user error:', error);
+    logger.error('Update user error:', error);
     res.status(500).json({ error: 'Failed to update user' });
   }
 });
@@ -2430,37 +1735,66 @@ app.delete('/api/users/:id', authMiddleware, adminMiddleware, async (req: Authen
     
     res.json({ message: 'User deleted successfully' });
   } catch (error) {
-    console.error('Delete user error:', error);
+    logger.error('Delete user error:', error);
     res.status(500).json({ error: 'Failed to delete user' });
   }
 });
 
-// Import and add JSON assignment routes
-import assignmentRoutes from './routes/assignments.js';
-import rubricEvaluationRoutes from './routes/rubric-evaluation.js';
-import pdfSubmissionRoutes, { initializeModels } from './routes/pdf-submission.js';
+// Load versioned routers and mount them. We prefer dynamic import so v2 can be optional.
+const apiVersion = (process.env.API_VERSION || 'v1').toLowerCase();
 
-// Initialize models for PDF submission routes after they're defined
-initializeModels();
+// Import v1 router and optionally v2. Mount both under /api/v1 and /api/v2,
+// then mount /api to the selected default version.
+// Use dynamic imports inside startup to allow async handling.
 
-app.use('/api/json-assignments', assignmentRoutes);
-app.use('/api/rubric-evaluation', rubricEvaluationRoutes);
-app.use('/api/pdf-submission', pdfSubmissionRoutes);
+// Start server after DB connection and dynamic imports
+connectDb().then(async (): Promise<void> => {
+  const v1Module = await import('./routes/v1/index.js');
+  const v1Router = v1Module.default;
+  const initializePdfModels = v1Module.initializePdfModels || ((): void => {});
 
-// Start server
-const port = process.env.PORT || 4000;
+  let v2Router: express.Router | null = null;
+  try {
+    const v2Module = await import('./routes/v2/index.js');
+    v2Router = v2Module.default || null;
+  } catch (err) {
+    logger.info('No v2 routes available, continuing with v1 only', err);
+  }
 
-connectDb().then(() => {
+  // Initialize any models required by v1 routes (pdf submission expects models to be registered)
+  try {
+    initializePdfModels();
+  } catch (err) {
+    logger.warn('initializePdfModels threw an error or is not present:', err);
+  }
+
+  // Mount versioned routers
+  app.use('/api/v1', v1Router);
+  if (v2Router) app.use('/api/v2', v2Router);
+
+  // Mount the default /api to the configured API_VERSION
+  if (apiVersion === 'v2' && v2Router) {
+    app.use('/api', v2Router);
+    logger.info('Mounted /api -> v2');
+  } else {
+    app.use('/api', v1Router);
+    if (apiVersion === 'v2' && !v2Router) {
+      logger.warn("API_VERSION=v2 configured but v2 routes are missing; falling back to v1");
+    }
+    logger.info('Mounted /api -> v1');
+  }
+
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'IN-MEMORY' : 'PERSISTENT';
+  const port = process.env.PORT || 4000;
   app.listen(port, () => {
-    console.log(`AAIE API listening on http://localhost:${port}`);
-    console.log(`Database: ${dbType} MongoDB`);
-    console.log('LLM APIs: REAL Gemini API integration');
-    console.log(`LLM Pipeline: ${LLM_PIPELINE_URL}`);
-    console.log('Other APIs: Production ready');
-    console.log('Interactive API testing available at: http://localhost:4000');
+    logger.info(`AAIE API listening on http://localhost:${port}`);
+    logger.info(`Database: ${dbType} MongoDB`);
+    logger.info('LLM APIs: REAL Gemini API integration');
+    logger.info(`LLM Pipeline: ${LLM_PIPELINE_URL}`);
+    logger.info('Other APIs: Production ready');
+    logger.info('Interactive API testing available at: http://localhost:4000');
   });
 }).catch((err) => {
-  console.error('Failed to start server', err);
+  logger.error('Failed to start server', err);
   process.exit(1);
 });

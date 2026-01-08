@@ -1,6 +1,7 @@
 // AI Service - Integration with LLM Pipeline
 
-import { llmPipelineService, LLMEvalRequest, LLMEvaluationResponse } from './services/llm-pipeline-service.js';
+import { llmPipelineService, LLMEvalRequest, LLMEvaluationResponse } from './services/llm-pipeline-service.js'; 
+import logger from './utils/logger.js';
 
 export interface AIClassification {
   classification: 'Human' | 'AI' | 'Hybrid';
@@ -20,7 +21,7 @@ export interface AIEvaluation {
 }
 
 // Mock AI API endpoints - replace these with real AI service calls
-const MOCK_AI_BASE_URL = process.env.AI_SERVICE_URL || 'https://api.ai-service.com';
+// const MOCK_AI_BASE_URL = process.env.AI_SERVICE_URL || 'https://api.ai-service.com';
 
 export class AIService {
   private static instance: AIService;
@@ -45,13 +46,13 @@ export class AIService {
       // Try to use real LLM pipeline first
       return await this.classifySubmissionWithLLM(content, domain);
     } catch (error) {
-      console.error('LLM classification failed, using fallback:', error);
+      logger.error('LLM classification failed, using fallback:', error);
       
       // Fallback to mock implementation
       await this.simulateAPICall();
       
       // Simulate different classifications based on content characteristics
-      const wordCount = content.split(/\s+/).length;
+      const wordCount = content.split(/\s+/).length; 
       const hasComplexSentences = content.includes('.') && content.includes(',');
       const hasPersonalPronouns = /\b(I|me|my|we|our)\b/i.test(content);
       
@@ -93,7 +94,10 @@ export class AIService {
       const wordCount = content.split(/\s+/).length;
       const hasCitations = /\b(according to|research shows|studies indicate|as cited in)\b/i.test(content);
       const hasExamples = /\b(for example|such as|including|specifically)\b/i.test(content);
-      const hasAnalysis = /\b(therefore|however|consequently|as a result)\b/i.test(content);
+      // const hasAnalysis = /\b(therefore|however|consequently|as a result)\b/i.test(content);
+      // Note: `hasAnalysis` is currently unused here. Reserved for use with
+      // `calculateEvaluationLevel(wordCount, hasAnalysis)` if evaluation-level
+      // heuristics are applied in the future.
       
       return {
         content_quality: this.calculateConceptualLevel(wordCount, hasCitations),
@@ -101,7 +105,7 @@ export class AIService {
         writing_style: this.calculateWritingLevel(wordCount, content)
       };
     } catch (error) {
-      console.error('AI rubric scoring failed:', error);
+      logger.error('AI rubric scoring failed:', error);
       // Fallback to average levels
       return {
         content_quality: 'average',
@@ -128,7 +132,7 @@ export class AIService {
       // Mock implementation
       await this.simulateAPICall();
       
-      const wordCount = content.split(/\s+/).length;
+      // const wordCount = content.split(/\s+/).length; // Not used in mock feedback generation
       // Count levels to determine overall quality
       const levels = [rubric_scores.content_quality, rubric_scores.authenticity, rubric_scores.writing_style];
       const excellentCount = levels.filter(level => level === 'excellent').length;
@@ -155,7 +159,7 @@ export class AIService {
       
       return feedback;
     } catch (error) {
-      console.error('AI feedback generation failed:', error);
+      logger.error('AI feedback generation failed:', error);
       return 'This submission demonstrates good understanding of the topic. Consider adding more specific examples and analysis to strengthen your arguments.';
     }
   }
@@ -165,7 +169,7 @@ export class AIService {
    * Optimized to use single API call instead of multiple sequential calls
    * Includes caching to avoid re-processing identical content
    */
-  async evaluateSubmission(content: string, domain: string = 'Accounting', prompt: string = '', rubric?: any): Promise<AIEvaluation> {
+  async evaluateSubmission(content: string, domain: string = 'Accounting', prompt: string = '', rubric?: unknown): Promise<AIEvaluation> {
     try {
       // Create cache key based on content hash and parameters
       const contentHash = this.createContentHash(content, domain, prompt, rubric);
@@ -173,11 +177,11 @@ export class AIService {
       // Check cache first
       const cachedResult = this.evaluationCache.get(contentHash);
       if (cachedResult) {
-        console.log(`Using cached evaluation result for content hash: ${contentHash.substring(0, 8)}...`);
+        logger.info(`Using cached evaluation result for content hash: ${contentHash.substring(0, 8)}...`);
         return cachedResult;
       }
 
-      console.log(`Starting comprehensive evaluation for domain: ${domain}`);
+      logger.info(`Starting comprehensive evaluation for domain: ${domain}`);
       const startTime = Date.now();
 
       // Prepare LLM request
@@ -196,24 +200,44 @@ export class AIService {
       };
 
       // Single comprehensive evaluation call - much faster than multiple calls
-      const llmResponse = await llmPipelineService.evaluateSubmission(llmRequest);
+      const llmResponse: LLMEvaluationResponse = await llmPipelineService.evaluateSubmission(llmRequest);
       
       const processingTime = Date.now() - startTime;
-      console.log(`Comprehensive evaluation completed in ${processingTime}ms`);
+      logger.info(`Comprehensive evaluation completed in ${processingTime}ms`);
       
       // Convert to AAIE format
-      const result = llmPipelineService.convertLLMResponseToAAIE(llmResponse);
-      
+      const converted = llmPipelineService.convertLLMResponseToAAIE(llmResponse) as Record<string, unknown>;
+
+      // Safely extract classification and rubric_scores without `any`
+      const convClass = converted.classification as Record<string, unknown> | undefined;
+      const extractedClassification = convClass && typeof convClass.classification === 'string'
+        ? { classification: String(convClass.classification) as AIClassification['classification'], confidence: Number(convClass.confidence) || 0 }
+        : { classification: 'Human' as AIClassification['classification'], confidence: 0 };
+
+      const convRubric = converted.rubric_scores as unknown;
+      const rubricScores: RubricScore = (convRubric && typeof convRubric === 'object' &&
+        typeof (convRubric as Record<string, unknown>).content_quality === 'string' &&
+        typeof (convRubric as Record<string, unknown>).authenticity === 'string' &&
+        typeof (convRubric as Record<string, unknown>).writing_style === 'string')
+        ? (convRubric as RubricScore)
+        : { content_quality: 'average', authenticity: 'average', writing_style: 'average' };
+
+      const aiEval: AIEvaluation = {
+        classification: extractedClassification as AIClassification,
+        rubric_scores: rubricScores,
+        ai_feedback: String(converted.ai_feedback ?? '')
+      };
+
       // Cache the result
-      this.evaluationCache.set(contentHash, result);
-      
+      this.evaluationCache.set(contentHash, aiEval);
+
       // Clean up old cache entries periodically
       this.cleanupCache();
-      
-      return result;
+
+      return aiEval;
 
     } catch (error) {
-      console.error('LLM Pipeline evaluation failed:', error);
+      logger.error('LLM Pipeline evaluation failed:', error);
       throw error; // Don't fall back to hardcoded values
     }
   }
@@ -221,7 +245,7 @@ export class AIService {
   /**
    * Evaluate submission with specific domain and rubric
    */
-  async evaluateSubmissionWithRubric(content: string, domain: string, assignmentPrompt: string, rubric: any): Promise<AIEvaluation> {
+  async evaluateSubmissionWithRubric(content: string, domain: string, assignmentPrompt: string, rubric: unknown): Promise<AIEvaluation> {
     return this.evaluateSubmission(content, domain, assignmentPrompt, rubric);
   }
 
@@ -248,8 +272,9 @@ export class AIService {
         confidence: response.confidence // Use the actual confidence from LLM pipeline
       };
     } catch (error) {
-      console.error('LLM classification failed:', error);
-      return this.classifySubmission(content);
+      logger.error('LLM classification failed:', error);
+      // Propagate error so the higher-level `classifySubmission` can handle fallback.
+      throw error;
     }
   }
 
@@ -257,7 +282,7 @@ export class AIService {
    * Fallback evaluation when LLM pipeline is unavailable
    */
   private async fallbackEvaluation(content: string): Promise<AIEvaluation> {
-    console.log('Using fallback evaluation');
+    logger.info('Using fallback evaluation');
     
     // Use existing mock implementation as fallback
     const [classification, rubric_scores, feedback] = await Promise.all([
@@ -265,6 +290,9 @@ export class AIService {
       this.scoreRubric(content),
       this.generateFeedback(content, { classification: 'Human', confidence: 0.8 }, { content_quality: 'average', authenticity: 'average', writing_style: 'average' })
     ]);
+    // `feedback` is retained for traceability if we later need the initial
+    // generated feedback; mark as used to satisfy linters until then.
+    void feedback;
     
     const finalFeedback = await this.generateFeedback(content, classification, rubric_scores);
     
@@ -339,8 +367,12 @@ export class AIService {
   /**
    * Evaluate a single criterion using LLM
    */
-  async evaluateCriterion(prompt: string): Promise<any> {
+  async evaluateCriterion(prompt: string): Promise<{ score: number; level: string; reasoning: string; evidence: string[]; suggestions: string[] }> {
     try {
+      // `prompt` is currently unused in the mock implementation. Keep the
+      // parameter in the signature for API compatibility and mark it as used
+      // to satisfy linters; in production this prompt will be forwarded to the LLM.
+      void prompt;
       // TODO: Replace with real LLM API call
       // For now, return mock evaluation
       await this.simulateAPICall();
@@ -354,7 +386,7 @@ export class AIService {
         suggestions: ['Provide more specific examples', 'Expand on key concepts']
       };
     } catch (error) {
-      console.error('Criterion evaluation failed:', error);
+      logger.error('Criterion evaluation failed:', error);
       return {
         score: 3,
         level: 'average',
@@ -368,8 +400,11 @@ export class AIService {
   /**
    * Generate combined analysis
    */
-  async generateCombinedAnalysis(prompt: string): Promise<any> {
+  async generateCombinedAnalysis(prompt: string): Promise<{ strengths: string[]; weaknesses: string[]; improvement_areas: string[]; next_steps: string[] }> {
     try {
+      // `prompt` is unused in the mock; mark as used so linters don't complain.
+      // In production this will be sent to the LLM pipeline.
+      void prompt;
       // TODO: Replace with real LLM API call
       await this.simulateAPICall();
       
@@ -381,7 +416,7 @@ export class AIService {
         next_steps: ['Review rubric criteria', 'Practice with more examples', 'Seek feedback from instructor']
       };
     } catch (error) {
-      console.error('Combined analysis failed:', error);
+      logger.error('Combined analysis failed:', error);
       return {
         strengths: ['Submitted on time'],
         weaknesses: ['Analysis incomplete'],
@@ -394,25 +429,53 @@ export class AIService {
   /**
    * Generate rubric-based feedback
    */
-  async generateRubricFeedback(content: string, rubric: any, scores: any): Promise<string> {
+  async generateRubricFeedback(content: string, rubric: unknown, scores: unknown, overallLevel?: string, prompt?: string): Promise<string> {
     try {
       // TODO: Replace with real LLM API call
-      await this.simulateAPICall();
-      
-      // Mock feedback generation
-      const overallScore = Object.values(scores).reduce((sum: number, score: any) => sum + score.score, 0) / Object.keys(scores).length;
-      
-      if (overallScore >= 4) {
-        return "Excellent work! Your submission demonstrates strong understanding of the key concepts. You've provided clear analysis and good examples. To reach the next level, consider adding more critical evaluation and connecting your ideas more explicitly.";
-      } else if (overallScore >= 3) {
-        return "Good work! You show solid understanding of the main concepts. Your analysis is clear and well-structured. To improve, try to provide more specific examples and deepen your critical analysis of the topic.";
-      } else if (overallScore >= 2) {
-        return "Your submission shows basic understanding of the concepts. You're on the right track, but there's room for improvement. Focus on providing more detailed explanations and specific examples to support your points.";
-      } else {
-        return "Your submission needs more development. While you've made a start, consider reviewing the assignment requirements and rubric criteria. Focus on demonstrating clearer understanding of the key concepts and providing more substantial analysis.";
+      if (prompt) {
+        // In a real implementation the prompt would be sent to the LLM pipeline
+        logger.debug('Using prompt for feedback generation:', prompt.substring(0, 200));
       }
+      await this.simulateAPICall();
+
+      // Attempt to derive a numeric overall score from available structure
+      const scoreEntries = Object.values((scores as Record<string, unknown>) || {});
+      type ScoreEntry = { score?: number; level?: string };
+      let overallScore = 0;
+      if (scoreEntries.length === 0) {
+        overallScore = 0;
+      } else if (scoreEntries.every(se => typeof (se as ScoreEntry).score === 'number')) {
+        overallScore = (scoreEntries as ScoreEntry[]).reduce((sum, s) => sum + (s.score || 0), 0) / scoreEntries.length;
+      } else if (scoreEntries.every(se => typeof (se as ScoreEntry).level === 'string')) {
+        const mapLevel = (lvl: string): number => {
+          switch (lvl) {
+            case 'excellent': return 5;
+            case 'good': return 4;
+            case 'average': return 3;
+            case 'needs_improvement': return 2;
+            case 'poor': return 1;
+            default: return 3;
+          }
+        };
+        overallScore = (scoreEntries as ScoreEntry[]).reduce((sum, s) => sum + mapLevel(String(s.level)), 0) / scoreEntries.length;
+      } else {
+        overallScore = (scoreEntries as ScoreEntry[]).reduce((sum, s) => sum + (s.score || 0), 0) / scoreEntries.length;
+      }
+
+      // Use overallLevel hint if provided to influence final message
+      const levelHint = overallLevel ? ` Overall level: ${overallLevel}.` : '';
+
+      if (overallScore >= 4.5) {
+        return `Excellent work! Your submission demonstrates strong understanding of the key concepts. You've provided clear analysis and good examples.${levelHint}`;
+      } if (overallScore >= 3.5) {
+        return `Good work! You show solid understanding of the main concepts. Your analysis is clear and well-structured. To improve, try to provide more specific examples and deepen your critical analysis of the topic.${levelHint}`;
+      } if (overallScore >= 2.5) {
+        return `Your submission shows basic understanding of the concepts. You're on the right track, but there's room for improvement. Focus on providing more detailed explanations and specific examples to support your points.${levelHint}`;
+      }
+
+      return `Your submission needs more development. While you've made a start, consider reviewing the assignment requirements and rubric criteria. Focus on demonstrating clearer understanding of the key concepts and providing more substantial analysis.${levelHint}`;
     } catch (error) {
-      console.error('Feedback generation failed:', error);
+      logger.error('Feedback generation failed:', error);
       return 'Feedback generation is temporarily unavailable. Please review the rubric scores for guidance.';
     }
   }
@@ -420,7 +483,7 @@ export class AIService {
   /**
    * Create a hash for content caching
    */
-  private createContentHash(content: string, domain: string, prompt: string, rubric?: any): string {
+  private createContentHash(content: string, domain: string, prompt: string, rubric?: unknown): string {
     // Simple hash function for caching - no external dependencies
     const contentToHash = JSON.stringify({
       content: content.substring(0, 1000), // Use first 1000 chars for hash
@@ -449,7 +512,7 @@ export class AIService {
       const entries = Array.from(this.evaluationCache.entries());
       this.evaluationCache.clear();
       // Keep only the most recent 50 entries
-      entries.slice(-50).forEach(([key, value]) => {
+      entries.slice(-50).forEach(([key, value]: [string, AIEvaluation]): void => {
         this.evaluationCache.set(key, value);
       });
     }
