@@ -210,6 +210,9 @@ app.get('/health', (req: Request, res: Response) => {
 });
 
 // Interactive API Documentation
+// Guard for rendering the v2 STUD_MODE dev flow in the interactive page
+// Only show the dev flow when explicitly running in development with STUD_MODE and API_VERSION=v2
+const showV2DevFlow = String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2' && String(process.env.NODE_ENV || '') === 'development';
 app.get('/', (req: Request, res: Response) => {
   res.send(`
     <!DOCTYPE html>
@@ -234,6 +237,9 @@ app.get('/', (req: Request, res: Response) => {
             .response { background: #f8f9fa; border: 1px solid #dee2e6; border-radius: 4px; padding: 10px; margin: 10px 0; white-space: pre-wrap; font-family: monospace; }
             .token-display { background: #e9ecef; padding: 10px; border-radius: 4px; margin: 10px 0; word-break: break-all; }
             .mock-notice { background: #fff3cd; border: 1px solid #ffeaa7; color: #856404; padding: 10px; border-radius: 4px; margin: 10px 0; }
+            .v2stud-section { margin-top: 16px; padding: 12px; border-radius: 6px; background: #f0fcff; border: 1px dashed #17a2b8; }
+            .v2stud-section h4 { margin: 0 0 8px 0; color: #0f6f87; }
+            .v2stud-run { background: #17a2b8; color: white; padding: 8px 12px; border: none; border-radius: 4px; cursor: pointer; }
         </style>
     </head>
     <body>
@@ -344,6 +350,18 @@ app.get('/', (req: Request, res: Response) => {
                     <strong>Current Token:</strong> <span id="currentToken"></span>
                 </div>
             </div>
+
+            ${showV2DevFlow ? `
+            <div class="api-section v2stud-section">
+                <h2> v2 STUD_MODE Dev Flow</h2>
+                <div>
+                    <h4>Isolated v2 dev runner</h4>
+                    <div style="font-size:13px;color:#155;margin-bottom:8px">Runs a minimal create → submit → fetch → evaluate → rc-profile → status sequence against <code>/api/v2</code> endpoints. Safe for dev only.</div>
+                    <button id="v2studRunBtn" class="v2stud-run">Run v2 STUD Flow</button>
+                    <div id="v2studResponse" class="response" style="display:none;margin-top:8px;"></div>
+                </div>
+            </div>
+            ` : ''}
 
             <div class="api-section">
                 <h2> LLM Pipeline APIs (Real Gemini API)</h2>
@@ -925,7 +943,7 @@ app.get('/', (req: Request, res: Response) => {
                 try {
                     const response = await fetch(url, {
                         ...options,
-                        headers: getHeaders()
+                        headers: { ...getHeaders(), ...(options.headers || {}) }
                     });
                     const data = await response.json();
                     return { success: response.ok, data, status: response.status };
@@ -933,6 +951,67 @@ app.get('/', (req: Request, res: Response) => {
                     return { success: false, data: { error: error.message }, status: 0 };
                 }
             }
+
+            // v2 STUD_MODE runner (scoped and namespaced)
+            (function(){
+                if (!document.getElementById('v2studRunBtn')) return;
+                const btn = document.getElementById('v2studRunBtn');
+                const out = document.getElementById('v2studResponse');
+                const show = (d, err=false) => {
+                    out.style.display = 'block';
+                    out.innerText = typeof d === 'string' ? d : JSON.stringify(d, null, 2);
+                    out.style.borderColor = err ? '#dc3545' : '#17a2b8';
+                };
+
+                async function v2Fetch(url, opts = {}){
+                    const headers = { ...getHeaders(), ...(opts.headers || {}) };
+                    const res = await fetch(url, { ...opts, headers });
+                    const ct = res.headers.get('content-type') || '';
+                    const payload = ct.includes('application/json') ? await res.json() : await res.text();
+                    return { ok: res.ok, status: res.status, payload };
+                }
+
+                async function runFlow(){
+                    try{
+                        show('Starting v2 STUD flow...');
+                        // 1) Create assignment (include minimal rubric required by v2 DTO)
+                        const create = await v2Fetch('/api/v2/assignments', { method: 'POST', body: JSON.stringify({ title: 'DEV v2 Assignment', unit_code: 'DEV100', description: 'Dev flow assignment', due_at: new Date(Date.now()+7*24*3600*1000).toISOString(), domain: 'General', rubric: { rubric_id: 'dev_rubric', criteria: [ { criterion_id: 'c1', name: 'Content', description: 'Quality and relevance of content', weight: 100, performance_descriptors: { excellent: 'Excellent demonstration of content', good: 'Good coverage', average: 'Satisfactory', needs_improvement: 'Needs more detail', poor: 'Poor or missing' } } ] } }) });
+                        if(!create.ok) throw create.payload;
+                        const aid = create.payload?.assignment?._id || create.payload?._id || create.payload?.assignment_id;
+                        if(!aid) throw 'assignment id missing';
+                        show({ step: 'created', aid, create: create.payload });
+
+                        // 2) Submit (include required student_id)
+                        const submit = await v2Fetch('/api/v2/assignments/' + aid + '/submit', { method: 'POST', body: JSON.stringify({ student_id: 'dev_student_1', student_name: 'Dev Student', final_submission: 'This is a dev submission.', chat_log: [ { role: 'user', message: 'This is a dev submission.' } ] }) });
+                        if(!submit.ok) throw submit.payload;
+                        const sid = submit.payload?.submission_id || submit.payload?._id || (submit.payload.result && submit.payload.result.id);
+                        if(!sid) throw 'submission id missing';
+                        show({ step: 'submitted', sid, submit: submit.payload });
+
+                        // 3) Get submission
+                        const getSub = await v2Fetch('/api/v2/submissions/' + sid);
+                        show({ step: 'fetched', submission: getSub.payload });
+
+                        // 4) Re-run evaluation
+                        const evalRes = await v2Fetch('/api/v2/submissions/' + sid + '/evaluate', { method: 'POST' });
+                        show({ step: 'evaluated', eval: evalRes.payload });
+
+                        // 5) Re-run rc-profile
+                        const rcRes = await v2Fetch('/api/v2/submissions/' + sid + '/rc-profile', { method: 'POST' });
+                        show({ step: 'rc_profile', rc: rcRes.payload });
+
+                        // 6) Update status
+                        const upd = await v2Fetch('/api/v2/submissions/' + sid + '/status', { method: 'PATCH', body: JSON.stringify({ status: 'reviewed', educator_notes: 'v2stud OK' }) });
+                        show({ step: 'updated', upd: upd.payload });
+
+                    } catch (err){
+                        console.error('v2stud error', err);
+                        show(err, true);
+                    }
+                }
+
+                btn.addEventListener('click', runFlow);
+            })();
 
             async function registerUser() {
                 const data = {
@@ -1787,6 +1866,10 @@ connectDb().then(async (): Promise<void> => {
   const dbType = process.env.USE_IN_MEMORY_DB === 'true' ? 'IN-MEMORY' : 'PERSISTENT';
   const port = process.env.PORT || 4000;
   app.listen(port, () => {
+    // Log STUD_MODE if both STUD_MODE and API_VERSION=v2 are set and we're in development
+    if (String(process.env.STUD_MODE || 'false') === 'true' && String(process.env.API_VERSION || '') === 'v2' && String(process.env.NODE_ENV || '') === 'development') {
+        logger.info('STUD_MODE is ENABLED and API_VERSION=v2 (development mode) for serving deterministic v2 stubs for development/testing');
+    }
     logger.info(`AAIE API listening on http://localhost:${port}`);
     logger.info(`Database: ${dbType} MongoDB`);
     logger.info('LLM APIs: REAL Gemini API integration');

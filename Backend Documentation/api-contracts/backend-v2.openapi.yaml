@@ -207,16 +207,16 @@ components:
     # --- V2 Assignment Schema ---
     AssignmentCreateRequestV2:
       type: object
-      required: [title, unit_code, due_date, assignment_description, domain, rubric]
+      required: [title, unit_code, due_at, description, domain, rubric]
       properties:
         title: 
           type: string
         unit_code: 
           type: string
-        due_date: 
+        due_at: 
           type: string
           format: date-time
-        assignment_description: 
+        description: 
           type: string
           description: "The Task/Question text. Required for V2 Evaluator Context."
         domain:
@@ -273,7 +273,7 @@ components:
     AssignmentResponseV2:
       type: object
       description: "The fully created assignment object returned by the server."
-      required: [id, title, unit_code, due_date, description, domain, rubric, created_at]
+      required: [id, title, unit_code, due_at, description, domain, rubric, created_at]
       properties:
         id:
           type: string
@@ -281,7 +281,7 @@ components:
           example: "60d5ecb8b487343568912345"
         title: { type: string }
         unit_code: { type: string }
-        due_date: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
         description: { type: string }
         domain: { type: string }
         rubric:
@@ -333,7 +333,7 @@ components:
         student_id: { type: string }
         student_name: { type: string }
         submitted_at: { type: string, format: date-time }
-        asssignment_id: { type: string, example: "60d5ecb8b487343568912345" }
+        assignment_id: { type: string, example: "60d5ecb8b487343568912345" }
         assignment_title: { type: string }
         assignment_unit: { type: string }
         # Submission status & educators' notes
