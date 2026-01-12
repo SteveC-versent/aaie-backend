@@ -1,5 +1,5 @@
 import express from 'express';
-import { parsePdf } from '../../controllers/v2/parse-pdf-controller.js';
+import { parsePdf, handleMulterError } from '../../controllers/v2/parse-pdf-controller.js';
 import { PDFProcessingService } from '../../services/pdf-processing-service.js';
 
 const router = express.Router();
@@ -14,6 +14,7 @@ const pdfProcessingService = new PDFProcessingService();
 router.post(
   '/parse-pdf',
   pdfProcessingService.getUploadMiddleware().single('pdf'),
+  handleMulterError,
   parsePdf
 );
 

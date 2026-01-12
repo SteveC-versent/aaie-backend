@@ -1474,7 +1474,10 @@ app.get('/', (req: Request, res: Response) => {
                 const fileInput = document.getElementById('v2ParsePdfFile');
 
                 if (!fileInput.files[0]) {
-                    showResponse('v2ParsePdfResponse', { error: 'PDF file is required' }, true);
+                    showResponse('v2ParsePdfResponse', {
+                        status: 'CLIENT_VALIDATION',
+                        error: 'PDF file is required (client-side validation - no request sent)'
+                    }, true);
                     return;
                 }
 
@@ -1496,7 +1499,10 @@ app.get('/', (req: Request, res: Response) => {
                     };
                     showResponse('v2ParsePdfResponse', responseWithStatus, !response.ok);
                 } catch (error) {
-                    showResponse('v2ParsePdfResponse', { error: error.message }, true);
+                    showResponse('v2ParsePdfResponse', {
+                        status: 'NETWORK_ERROR',
+                        error: error.message
+                    }, true);
                 }
             }
         </script>

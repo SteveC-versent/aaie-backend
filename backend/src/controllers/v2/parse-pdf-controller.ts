@@ -1,8 +1,30 @@
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import { PDFProcessingService } from '../../services/pdf-processing-service.js';
 import logger from '../../utils/logger.js';
+import multer from 'multer';
 
 const pdfProcessingService = new PDFProcessingService();
+
+/**
+ * Multer error handler middleware
+ */
+export const handleMulterError = (err: unknown, req: Request, res: Response, next: NextFunction): void => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      res.status(422).json({
+        error: 'Validation failed',
+        details: { file: 'File size exceeds 10MB limit' }
+      });
+      return;
+    }
+    res.status(422).json({
+      error: 'File upload failed',
+      details: { message: err.message }
+    });
+    return;
+  }
+  next(err);
+};
 
 /**
  * POST /v2/utils/parse-pdf
