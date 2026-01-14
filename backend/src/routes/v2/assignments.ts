@@ -1,25 +1,64 @@
 import express from 'express';
-import { submit, createAssignment, listAssignments, getAssignment } from '../../controllers/v2/assignments-controller.js';
+
+import {
+  createAssignment,
+  listAssignments,
+  getAssignment,
+  updateAssignment,
+  deleteAssignment,
+} from '../../controllers/v2/assignments-controller.js';
+
 import validate from '../../middleware/validate.js';
-import { AssignmentCreateSchema } from '../../types/dto/v2/assignment.js';
 import { authMiddleware } from '../../middleware/token-auth.js';
 import requireRole from '../../middleware/require-role.js';
 
+import {
+  AssignmentCreateSchema,
+  AssignmentUpdateSchema,
+} from '../../types/dto/v2/assignment.js';
+
 const router = express.Router();
 
-// POST /assignments (create) - v2 strict validation
-// Require authentication and educator/admin role to create assignments
-router.post('/', authMiddleware, requireRole('educator', 'admin'), validate(AssignmentCreateSchema), createAssignment);
+// POST /v2/assignments
+router.post(
+  '/',
+  authMiddleware,
+  requireRole('educator', 'admin'),
+  validate(AssignmentCreateSchema),
+  createAssignment
+);
 
-// POST /assignments/:id/submit
-// Require authentication for submissions (educators/admin only in v2)
-import { SubmissionCreateSchema } from '../../types/dto/v2/submission.js';
-router.post('/:id/submit', authMiddleware, validate(SubmissionCreateSchema), submit);
+// GET /v2/assignments
+router.get(
+  '/',
+  authMiddleware,
+  requireRole('educator', 'admin'),
+  listAssignments
+);
 
-// GET /assignments - list assignments (educator sees own assignments; admin sees all)
-router.get('/', authMiddleware, requireRole('educator', 'admin'), listAssignments);
+// GET /v2/assignments/:id
+router.get(
+  '/:id',
+  authMiddleware,
+  requireRole('educator', 'admin'),
+  getAssignment
+);
 
-// GET /assignments/:id - read assignment (educator only for their own assignments)
-router.get('/:id', authMiddleware, requireRole('educator', 'admin'), getAssignment);
+// PUT /v2/assignments/:id
+router.put(
+  '/:id',
+  authMiddleware,
+  requireRole('educator', 'admin'),
+  validate(AssignmentUpdateSchema),
+  updateAssignment
+);
+
+// DELETE /v2/assignments/:id
+router.delete(
+  '/:id',
+  authMiddleware,
+  requireRole('educator', 'admin'),
+  deleteAssignment
+);
 
 export default router;

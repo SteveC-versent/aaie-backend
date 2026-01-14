@@ -1,162 +1,174 @@
-import { Request, Response } from 'express';
+import type { Request, Response } from 'express';
+import { Types } from 'mongoose';
 import AssignmentV2 from '../../models/v2/Assignment.js';
 import SubmissionV2 from '../../models/v2/Submission.js';
-import { evaluateSubmissionV2 } from '../../services/pipeline-adapter-v2.js';
 import logger from '../../utils/logger.js';
-import { AssignmentCreateDTO } from '../../types/dto/v2/assignment.js';
 
-/**
- * POST /assignments/:id/submit
- * Minimal v2 submit handler that creates a Submission and calls the LLM pipeline.
- * It maps `description` -> `assignment_description` for the external LLM pipeline.
- */
-export const submit = async (req: Request, res: Response): Promise<void> => {
+import type {
+  AssignmentCreateDTO,
+  AssignmentListQueryDTO,
+  AssignmentUpdateDTO,
+} from '../../types/dto/v2/assignment.js';
+
+type AuthUser = { userId: string; role?: string };
+
+type RequestWithUser = Request & { user?: AuthUser };
+type RequestWithValidatedBody = Request & { validatedBody?: unknown };
+type RequestWithValidatedQuery = Request & { validatedQuery?: unknown };
+
+type LeanDoc = Record<string, unknown>;
+
+type AssignmentResponseV2 = {
+  id: string;
+  title: string;
+  unit_code: string;
+  due_at: string;
+  description: string;
+  domain: string;
+  rubric: unknown;
+  created_at: string;
+};
+
+const getAuthUser = (req: Request): AuthUser | undefined => (req as RequestWithUser).user;
+
+const toISO = (d: unknown): string => {
+  const date = d instanceof Date ? d : new Date(String(d));
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+};
+
+const normalizeAssignmentResponse = (doc: LeanDoc): AssignmentResponseV2 => {
+  const created = doc['createdAt'] ?? doc['created_at'] ?? doc['created'];
+  return {
+    id: String(doc['_id'] ?? ''),
+    title: String(doc['title'] ?? ''),
+    unit_code: String(doc['unit_code'] ?? ''),
+    due_at: toISO(doc['due_at'] ?? doc['due_date']),
+    description: String(doc['description'] ?? ''),
+    domain: String(doc['domain'] ?? ''),
+    rubric: doc['rubric'],
+    created_at: toISO(created),
+  };
+};
+
+const SORT_FIELD_MAP: Record<string, string> = {
+  created_at: 'createdAt',
+  due_at: 'due_at',
+  due_date: 'due_at',
+  title: 'title',
+};
+
+
+// POST /v2/assignments
+export const createAssignment = async (req: Request, res: Response): Promise<void> => {
   try {
-    const assignmentId = req.params.id;
-    const { student_name, final_submission, chat_log } = req.body;
-
-    const assignment = await AssignmentV2.findById(assignmentId).lean();
-    if (!assignment) {
-      res.status(404).json({ error: 'Assignment not found' });
-      return;
-    }
-
-    // Enforce strict V2 rule: assignment must include rubric before accepting submissions
-    if (!assignment.rubric) {
-      res.status(422).json({
-        error: 'Submission failed: corresponding assignment requires a rubric for V2 evaluation',
-        details: { assignment_id: assignmentId }
-      });
-      return;
-    }
-
-    // Auth + ownership: only educators or admins may submit; educators only for assignments they own
-    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    const authUser = getAuthUser(req);
     if (!authUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
 
     if (authUser.role !== 'admin' && authUser.role !== 'educator') {
-      res.status(403).json({ error: 'Forbidden: only educators or admins may submit' });
+      res.status(403).json({ error: 'Forbidden' });
       return;
     }
 
-    // If educator, ensure they own this assignment
-    if (authUser.role === 'educator') {
-      const ownerVal = (assignment as unknown as { owner_id?: unknown }).owner_id;
-      const isOwner = ownerVal ? String(ownerVal) === authUser.userId : false;
-      if (!isOwner) {
-        res.status(403).json({ error: 'Forbidden: educators may only submit to their own assignments' });
-        return;
-      }
-    }
+    const body = (req as RequestWithValidatedBody).validatedBody as unknown as AssignmentCreateDTO;
+    const description = body.description ?? body.assignment_description ?? '';
+    const dueRaw = (body as unknown as { due_at?: string }).due_at ?? body.due_date;
 
-    // Use authenticated user as the submitting educator
-    const resolvedStudentId = authUser.userId;
-
-    // Persist submission minimally
-    const submissionDoc = await SubmissionV2.create({
-      assignment_id: assignment._id,
-      student_id: resolvedStudentId,
-      student_name: student_name ?? undefined,
-      final_submission: final_submission ?? '',
-      status: 'submitted',
-      chat_log: chat_log ?? undefined
+    const created = await AssignmentV2.create({
+      title: body.title,
+      unit_code: body.unit_code,
+      due_at: new Date(dueRaw!),
+      description,
+      domain: body.domain,
+      rubric: body.rubric,
+      metadata: body.metadata ?? undefined,
+      owner_id: authUser.userId,
+      isPublished: true,
     });
 
-    // Tag test submissions when running in STUD_MODE (development only)
-    try {
-      if (res.locals && res.locals.studMode) {
-        submissionDoc.set('metadata', { stud_mode: true });
-        await submissionDoc.save();
-      }
-    } catch (err) {
-      // non-fatal: continue without blocking the flow
-      logger.warn('assignments-controller: failed to tag stud_mode metadata', String(err));
-    }
+    const createdObj = created.toObject() as unknown as LeanDoc;
 
-    // Build LLM request payload and map `description` -> `assignment_description`
-      // Use pipeline adapter (handles STUD_MODE/stubs and rubric conversion)
-      const opts = { studMode: Boolean(res.locals.studMode), stubs: res.locals.stubs ?? null };
-      let llmResponse;
-      try {
-        llmResponse = await evaluateSubmissionV2(assignment, submissionDoc, opts);
-    } catch (err: unknown) {
-        logger.warn('assignments-controller: pipeline-adapter evaluateSubmissionV2 failed', String(err));
-      // Return submission saved but pipeline failed
-      res.status(201).json({ submission_id: submissionDoc._id, pipeline: 'failed' });
-      return;
-    }
-
-      // Return combined response
-      res.status(201).json({ submission_id: submissionDoc._id, pipeline: 'success', result: llmResponse });
-  } catch (error) {
-    logger.error('v2 submit handler error:', error);
+    res.status(201).json({
+      success: true,
+      assignment: normalizeAssignmentResponse(createdObj),
+    });
+  } catch (err) {
+    logger.error('createAssignment error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };
 
-export default { submit };
-
-/**
- * GET /assignments
- * List assignments. Educators see only their own assignments; admins see all.
- */
+// GET /v2/assignments
 export const listAssignments = async (req: Request, res: Response): Promise<void> => {
   try {
-    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    const authUser = getAuthUser(req);
     if (!authUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
 
-    let docs;
-    if (authUser.role === 'admin') {
-      docs = await AssignmentV2.find().lean();
-    } else {
-      docs = await AssignmentV2.find({ owner_id: authUser.userId }).lean();
+    if (authUser.role !== 'admin' && authUser.role !== 'educator') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
     }
 
-    // Normalize returned assignments: ensure `description` exists (map from `assignment_description` if present)
-    const normalized = (docs as unknown as Record<string, unknown>[]).map(a => {
-    const out = { ...(a as Record<string, unknown>) } as Record<string, unknown>;
-    // Ensure `description` exists for frontend without removing `assignment_description`
-    // (pipeline adapter needs `assignment_description`).
-    if (!out.description && out.assignment_description) {
-        out.description = String(out.assignment_description);
-    }
-    return out;
-    });
+    const q = (req as RequestWithValidatedQuery).validatedQuery as unknown as AssignmentListQueryDTO;
 
-    res.status(200).json(normalized); // return normalized array for frontend compatibility
+    const filter: Record<string, unknown> = {};
+
+    // educators only see their own assignments
+    if (authUser.role !== 'admin') {
+      filter.owner_id = authUser.userId;
+    }
+
+    if (q.domain) filter.domain = q.domain;
+    if (q.active !== undefined) filter.isPublished = q.active;
+    if (q.stud_mode !== undefined) filter['metadata.stud_mode'] = q.stud_mode;
+
+    const sortField = SORT_FIELD_MAP[q.sort_by] ?? 'createdAt';
+    const sortDir = q.sort_order === 'asc' ? 1 : -1;
+
+    const docs = (await AssignmentV2.find(filter)
+      .sort({ [sortField]: sortDir })
+      .lean()) as unknown as LeanDoc[];
+
+    const assignments = docs.map((d) => normalizeAssignmentResponse(d));
+
+    res.status(200).json({ items: assignments });
   } catch (err) {
     logger.error('listAssignments error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };
 
-/**
- * GET /assignments/:id
- * Read a single assignment. Educators only for their own assignments; admins may read any.
- */
+// GET /v2/assignments/:id
 export const getAssignment = async (req: Request, res: Response): Promise<void> => {
   try {
-    const assignmentId = req.params.id;
-    const assignment = await AssignmentV2.findById(assignmentId).lean();
-    if (!assignment) {
-      res.status(404).json({ error: 'Assignment not found' });
-      return;
-    }
-
-    const authUser = (req as unknown as { user?: { userId: string; role: string } }).user;
+    const authUser = getAuthUser(req);
     if (!authUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
 
+    if (authUser.role !== 'admin' && authUser.role !== 'educator') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+
+    const assignmentId = req.params.id;
+    const doc = (await AssignmentV2.findById(assignmentId).lean()) as unknown as LeanDoc | null;
+
+    if (!doc) {
+      res.status(404).json({ error: 'Assignment not found' });
+      return;
+    }
+
+    // educators can only read their own
     if (authUser.role !== 'admin') {
-      const ownerVal = (assignment as unknown as { owner_id?: unknown }).owner_id;
+      const d = doc as unknown as Record<string, unknown>;
+      const ownerVal = d['owner_id'];
       const isOwner = ownerVal ? String(ownerVal) === authUser.userId : false;
       if (!isOwner) {
         res.status(403).json({ error: 'Forbidden' });
@@ -164,79 +176,146 @@ export const getAssignment = async (req: Request, res: Response): Promise<void> 
       }
     }
 
-    // include v2 submissions for this assignment for full visibility
-    try {
-      const submissions = await SubmissionV2.find({ assignment_id: assignment._id }).lean();
-      const assignmentWithSubs = { ...(assignment as Record<string, unknown>), submissions } as Record<string, unknown>;
-      if (!assignmentWithSubs.description && assignmentWithSubs.assignment_description) {
-        assignmentWithSubs.description = String(assignmentWithSubs.assignment_description);
-        delete assignmentWithSubs.assignment_description;
-      }
-      res.status(200).json({ assignment: assignmentWithSubs });
-      return;
-    } catch (err) {
-      logger.warn('getAssignment: failed to fetch v2 submissions', String(err));
-    }
+    const base = normalizeAssignmentResponse(doc);
+    const d = doc as unknown as Record<string, unknown>;
 
-    const normalized = { ...(assignment as Record<string, unknown>) } as Record<string, unknown>;
-    if (!normalized.description && normalized.assignment_description) {
-      normalized.description = String(normalized.assignment_description);
-      // keep assignment_description for pipeline use
-    }
-    res.status(200).json({ assignment: normalized });
+    res.status(200).json({
+      assignment: {
+        ...base,
+        assignment_description: base.description,
+        metadata: d['metadata'],
+        active: Boolean(d['isPublished']),
+        updated_at: toISO(d['updatedAt'] ?? d['updated_at']),
+      },
+    });
   } catch (err) {
     logger.error('getAssignment error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };
 
-/**
- * POST /assignments (v2) - create assignment with strict rubric enforcement
- */
-export const createAssignment = async (req: Request, res: Response): Promise<void> => {
+// PUT /v2/assignments/:id
+export const updateAssignment = async (req: Request, res: Response): Promise<void> => {
   try {
-    const body = (req as Request & { validatedBody: AssignmentCreateDTO }).validatedBody;
-    const authUser = (req as unknown as { user?: { userId: string } }).user;
+    const authUser = getAuthUser(req);
     if (!authUser) {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
 
-    // Build assignment document compatible with existing Assignment model
-    const doc = await AssignmentV2.create({
-      title: body.title,
-      unit_code: body.unit_code,
-      description: body.description,
-      due_at: new Date(body.due_at),
-      domain: body.domain,
-      rubric: {
-        rubric_id: body.rubric.rubric_id,
-        criteria: body.rubric.criteria.map(c => ({
-          criterion_id: c.criterion_id,
-          name: c.name,
-          description: c.description,
-          weight: c.weight,
-          performance_descriptors: c.performance_descriptors
-        }))
-      },
-      // record the creating user as owner
-      owner_id: authUser.userId,
-      isPublished: true
-    });
-
-    // If running in STUD_MODE (development), tag the assignment for easy cleanup/identification
-    try {
-      if (res.locals && res.locals.studMode) {
-        doc.set('metadata', { stud_mode: true });
-        await doc.save();
-      }
-    } catch (err) {
-      logger.warn('createAssignment: failed to set stud_mode metadata', String(err));
+    if (authUser.role !== 'admin' && authUser.role !== 'educator') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
     }
 
-    res.status(201).json({ success: true, assignment: doc });
-  } catch (error) {
-    logger.error('v2 createAssignment error:', error);
+    const assignmentId = req.params.id;
+    const assignment = await AssignmentV2.findById(assignmentId);
+
+    if (!assignment) {
+      res.status(404).json({ error: 'Assignment not found' });
+      return;
+    }
+
+    // RBAC: only owner or admin
+    const ownerId = (assignment as unknown as { owner_id?: unknown }).owner_id;
+    const isAdmin = authUser.role === 'admin';
+    const isOwner = String(ownerId) === authUser.userId;
+    if (!isAdmin && !isOwner) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+
+    const patch = (req as RequestWithValidatedBody).validatedBody as unknown as AssignmentUpdateDTO;
+
+    // Apply updates
+    if (patch.title !== undefined) assignment.title = patch.title;
+    if (patch.unit_code !== undefined) assignment.unit_code = patch.unit_code;
+    if (patch.due_at !== undefined) assignment.due_at = new Date(patch.due_at);
+    else if (patch.due_date !== undefined) assignment.due_at = new Date(patch.due_date);
+    if (patch.domain !== undefined) assignment.domain = patch.domain;
+    if (patch.metadata !== undefined) assignment.metadata = patch.metadata;
+
+    // Description mapping
+    if (patch.assignment_description !== undefined) {
+      assignment.description = patch.assignment_description;
+    } else if (patch.description !== undefined) {
+      assignment.description = patch.description;
+    }
+
+    // Rubric
+    const rubricChanged = patch.rubric !== undefined;
+    if (rubricChanged) {
+      assignment.rubric = patch.rubric!;
+      assignment.rubric_snapshot = patch.rubric!;
+      assignment.rubric_version = (assignment.rubric_version ?? 0) + 1;
+    }
+
+    await assignment.save();
+
+    const updatedDoc = assignment.toObject() as unknown as LeanDoc;
+
+    const d = updatedDoc as unknown as Record<string, unknown>;
+    const base = normalizeAssignmentResponse(d);
+
+    res.status(200).json({
+      success: true,
+      assignment: {
+        ...base,
+        assignment_description: base.description,
+        metadata: d.metadata,
+        active: Boolean(d.isPublished),
+        updated_at: toISO(d.updatedAt ?? d.updated_at),
+      },
+    });
+  } catch (err) {
+    logger.error('updateAssignment error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+};
+
+// DELETE /v2/assignments/:id
+export const deleteAssignment = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const authUser = getAuthUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    if (authUser.role !== 'admin' && authUser.role !== 'educator') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+
+    const assignmentId = req.params.id;
+    const assignment = await AssignmentV2.findById(assignmentId);
+
+    if (!assignment) {
+      res.status(404).json({ error: 'Assignment not found' });
+      return;
+    }
+
+    // RBAC: only owner or admin
+    const ownerId = (assignment as unknown as { owner_id?: unknown }).owner_id;
+    const isAdmin = authUser.role === 'admin';
+    const isOwner = String(ownerId) === authUser.userId;
+    if (!isAdmin && !isOwner) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+
+    // Check if submissions exist
+    const submissionCount = await SubmissionV2.countDocuments({ assignment_id: new Types.ObjectId(assignmentId) });
+    if (submissionCount > 0) {
+      res.status(409).json({ error: 'Cannot delete assignment with existing submissions' });
+      return;
+    }
+
+    await AssignmentV2.findByIdAndDelete(assignmentId);
+
+    res.status(204).send();
+  } catch (err) {
+    logger.error('deleteAssignment error:', err);
     res.status(500).json({ error: 'Internal server error' });
   }
 };
