@@ -9,7 +9,11 @@
     "start": "node dist/server.js",
     "migrate:json-to-assignment": "ts-node src/scripts/migrate-jsonassignment-to-assignment.ts",
     "lint": "eslint . --ext .ts",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:ui": "vitest --ui",
+    "test:coverage": "vitest --coverage",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@types/bcryptjs": "^2.4.6",

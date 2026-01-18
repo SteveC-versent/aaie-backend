@@ -657,6 +657,20 @@ app.get('/', (req: Request, res: Response) => {
             </div>
 
             <div class="api-section">
+                <h2>Assignment API v2</h2>
+
+                <div class="api-form">
+                    <h3>PDF Pre-processing (Parse PDF without saving)</h3>
+                    <div class="form-group">
+                        <label>PDF File:</label>
+                        <input type="file" id="v2ParsePdfFile" accept=".pdf">
+                    </div>
+                    <button onclick="testV2ParsePdf()">Parse PDF</button>
+                    <div id="v2ParsePdfResponse" class="response" style="display:none;"></div>
+                </div>
+            </div>
+
+            <div class="api-section">
                 <h2>Submission APIs</h2>
                 
                 <div class="api-form">
@@ -723,6 +737,46 @@ app.get('/', (req: Request, res: Response) => {
                     </div>
                     <button onclick="deleteAssignment()">Delete Assignment</button>
                     <div id="deleteAssignmentResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Update Assignment V2 (PUT)</h3>
+                    <div class="form-group">
+                        <label>Assignment ID:</label>
+                        <input type="text" id="v2_assignment_id_update" placeholder="Enter assignment ID">
+                    </div>
+                    <div class="form-group">
+                        <label>Title:</label>
+                        <input type="text" id="v2_title" placeholder="Enter title">
+                    </div>
+                    <div class="form-group">
+                        <label>Unit Code:</label>
+                        <input type="text" id="v2_unit_code" placeholder="Enter unit code">
+                    </div>
+                    <div class="form-group">
+                        <label>Due At (ISO date):</label>
+                        <input type="text" id="v2_due_at" placeholder="2024-12-31T23:59:59Z">
+                    </div>
+                    <div class="form-group">
+                        <label>Domain:</label>
+                        <input type="text" id="v2_domain" placeholder="Enter domain">
+                    </div>
+                    <div class="form-group">
+                        <label>Description:</label>
+                        <textarea id="v2_assignment_description" placeholder="Enter assignment description"></textarea>
+                    </div>
+                    <button onclick="updateAssignmentV2()">Update Assignment V2</button>
+                    <div id="updateAssignmentV2Response" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Delete Assignment V2 (DELETE)</h3>
+                    <div class="form-group">
+                        <label>Assignment ID:</label>
+                        <input type="text" id="v2_assignment_id_delete" placeholder="Enter assignment ID">
+                    </div>
+                    <button onclick="deleteAssignmentV2()">Delete Assignment V2</button>
+                    <div id="deleteAssignmentV2Response" class="response" style="display:none;"></div>
                 </div>
 
                 <div class="api-form">
@@ -888,6 +942,19 @@ app.get('/', (req: Request, res: Response) => {
                 element.style.display = 'block';
                 element.innerHTML = JSON.stringify(data, null, 2);
                 element.className = 'response ' + (isError ? 'error' : 'success');
+            }
+
+            function getToken() {
+                return localStorage.getItem('AAIE_TOKEN') || window.AAIE_TOKEN || currentToken;
+            }
+
+            function authHeaders() {
+                const token = getToken();
+                const headers = { 'Content-Type': 'application/json' };
+                if (token) {
+                    headers['Authorization'] = 'Bearer ' + token;
+                }
+                return headers;
             }
 
             function getHeaders() {
@@ -1160,6 +1227,8 @@ app.get('/', (req: Request, res: Response) => {
 
                 if (result.success && result.data.token) {
                     currentToken = result.data.token;
+                    localStorage.setItem('AAIE_TOKEN', currentToken);
+                    window.AAIE_TOKEN = currentToken;
                     document.getElementById('currentToken').textContent = currentToken;
                     document.getElementById('tokenDisplay').style.display = 'block';
                 }
@@ -1526,6 +1595,77 @@ app.get('/', (req: Request, res: Response) => {
                 showResponse('deleteAssignmentResponse', result.data, !result.success);
             }
 
+            async function updateAssignmentV2() {
+                const assignmentId = document.getElementById('v2_assignment_id_update').value;
+                if (!assignmentId) {
+                    showResponse('updateAssignmentV2Response', { error: 'Please enter an assignment ID' }, true);
+                    return;
+                }
+
+                const data = {};
+                const title = document.getElementById('v2_title').value;
+                const unitCode = document.getElementById('v2_unit_code').value;
+                const dueAt = document.getElementById('v2_due_at').value;
+                const description = document.getElementById('v2_assignment_description').value;
+
+                if (title) data.title = title;
+                if (unitCode) data.unit_code = unitCode;
+                if (dueAt) data.due_at = dueAt;
+                if (description) data.assignment_description = description;
+
+                if (Object.keys(data).length === 0) {
+                    showResponse('updateAssignmentV2Response', { error: 'Please provide at least one field to update' }, true);
+                    return;
+                }
+
+                try {
+                    const response = await fetch('/api/v2/assignments/' + assignmentId, {
+                        method: 'PUT',
+                        headers: authHeaders(),
+                        body: JSON.stringify(data)
+                    });
+                    const result = await response.json();
+                    const pre = document.getElementById('updateAssignmentV2Response');
+                    if (pre) {
+                        pre.style.display = 'block';
+                        pre.innerHTML = response.status + '\n' + JSON.stringify(result, null, 2);
+                        pre.className = 'response ' + (response.ok ? 'success' : 'error');
+                    }
+                } catch (error) {
+                    showResponse('updateAssignmentV2Response', { error: error.message }, true);
+                }
+            }
+
+            async function deleteAssignmentV2() {
+                const assignmentId = document.getElementById('v2_assignment_id_delete').value;
+                if (!assignmentId) {
+                    showResponse('deleteAssignmentV2Response', { error: 'Please enter an assignment ID' }, true);
+                    return;
+                }
+
+                try {
+                    const response = await fetch('/api/v2/assignments/' + assignmentId, {
+                        method: 'DELETE',
+                        headers: authHeaders()
+                    });
+                    let result;
+                    const contentType = response.headers.get('content-type');
+                    if (contentType && contentType.includes('application/json')) {
+                        result = await response.json();
+                    } else {
+                        result = { status: response.status, statusText: response.statusText };
+                    }
+                    const pre = document.getElementById('deleteAssignmentV2Response');
+                    if (pre) {
+                        pre.style.display = 'block';
+                        pre.innerHTML = response.status + '\n' + JSON.stringify(result, null, 2);
+                        pre.className = 'response ' + (response.ok ? 'success' : 'error');
+                    }
+                } catch (error) {
+                    showResponse('deleteAssignmentV2Response', { error: error.message }, true);
+                }
+            }
+
             async function updateSubmission() {
                 const submissionId = document.getElementById('updateSubmissionId').value;
                 if (!submissionId) {
@@ -1697,6 +1837,40 @@ app.get('/', (req: Request, res: Response) => {
                     showResponse('rcProfileV2Response', { status: res.status, ok: res.ok, data });
                 } catch (err) {
                     showResponse('rcProfileV2Response', { error: String(err) }, true);
+            // Assignment API v2 - PDF Pre-processing
+            async function testV2ParsePdf() {
+                const fileInput = document.getElementById('v2ParsePdfFile');
+
+                if (!fileInput.files[0]) {
+                    showResponse('v2ParsePdfResponse', {
+                        status: 'CLIENT_VALIDATION',
+                        error: 'PDF file is required (client-side validation - no request sent)'
+                    }, true);
+                    return;
+                }
+
+                const formData = new FormData();
+                formData.append('pdf', fileInput.files[0]);
+
+                try {
+                    const response = await fetch('/api/v2/utils/parse-pdf', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const result = await response.json();
+                    // Add status code to the response
+                    const responseWithStatus = {
+                        status: response.status,
+                        statusText: response.statusText,
+                        ...result
+                    };
+                    showResponse('v2ParsePdfResponse', responseWithStatus, !response.ok);
+                } catch (error) {
+                    showResponse('v2ParsePdfResponse', {
+                        status: 'NETWORK_ERROR',
+                        error: error.message
+                    }, true);
                 }
             }
         </script>

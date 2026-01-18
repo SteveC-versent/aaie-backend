@@ -10,31 +10,97 @@ export const RubricCriterionSchema = z.object({
     good: z.string(),
     average: z.string(),
     needs_improvement: z.string(),
-    poor: z.string()
-  })
+    poor: z.string(),
+  }),
 });
 
-export const AssignmentCreateSchema = z.object({
+// Create (POST /v2/assignments)
+const AssignmentBaseSchema = z.object({
   title: z.string().min(1),
   unit_code: z.string().min(1),
-  due_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), { message: 'due_at must be an ISO date string' }),
-  description: z.string().min(1),
+  due_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), { message: "due_at must be ISO" }).optional(),
   domain: z.string().min(1),
-  rubric: z.object({
-    rubric_id: z.string().min(1),
-    criteria: z.array(RubricCriterionSchema).min(1)
-  }).refine((r) => {
-    const sum = r.criteria.reduce((acc, c) => acc + (c.weight ?? 0), 0);
-    return Math.abs(sum - 100) < 1e-6;
-  }, { message: 'Sum of rubric criteria weights must equal 100' })
+  description: z.string().min(1).optional(),
+  metadata: z.object({ stud_mode: z.boolean().optional() }).passthrough().optional(),
+
+  rubric: z
+    .object({
+      rubric_id: z.string().min(1),
+      criteria: z.array(RubricCriterionSchema).min(1),
+    })
+    .superRefine((r, ctx) => {
+      // sum weights = 100
+      const sum = r.criteria.reduce((acc, c) => acc + (c.weight ?? 0), 0);
+      if (Math.abs(sum - 100) > 1e-6) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['criteria'],
+          message: 'Sum of rubric criteria weights must equal 100',
+        });
+      }
+
+      // unique criterion_id
+      const ids = r.criteria.map((c) => c.criterion_id);
+      const unique = new Set(ids);
+      if (unique.size !== ids.length) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['criteria'],
+          message: 'criterion_id values must be unique',
+        });
+      }
+    }),
+});
+
+export const AssignmentCreateSchema = AssignmentBaseSchema.superRefine((v, ctx) => {
+  if (!v.description) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['description'],
+      message: 'description is required',
+    });
+  }
+  if (!v.due_at) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['due_at'],
+      message: 'due_at is required',
+    });
+  }
 });
 
 export type AssignmentCreateDTO = z.infer<typeof AssignmentCreateSchema>;
-
-// Default export the schema (types are TS-only and cannot be values)
 export default AssignmentCreateSchema;
 
-// Assignment response schema (V2) — kept with assignment DTOs for cohesion
+// Update (PUT /v2/assignments/:id)
+export const AssignmentUpdateSchema = AssignmentBaseSchema.partial().strict();
+export type AssignmentUpdateDTO = z.infer<typeof AssignmentUpdateSchema>;
+
+// List (GET /v2/assignments)
+const BoolQuery = z.preprocess((v) => {
+  if (v === true || v === 'true' || v === '1' || v === 1) return true;
+  if (v === false || v === 'false' || v === '0' || v === 0) return false;
+  return v;
+}, z.boolean());
+
+export const AssignmentListQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    page: z.coerce.number().int().min(1).default(1),
+    offset: z.coerce.number().int().min(0).optional(),
+
+    sort_by: z.enum(['created_at', 'due_date', 'due_at', 'title']).default('created_at'),
+    sort_order: z.enum(['asc', 'desc']).default('desc'),
+
+    domain: z.string().min(1).optional(),
+    active: BoolQuery.optional(),
+    stud_mode: BoolQuery.optional(),
+  })
+  .strict();
+
+export type AssignmentListQueryDTO = z.infer<typeof AssignmentListQuerySchema>;
+
+// Response schema (docs/tests)
 export const AssignmentResponseV2Schema = z.object({
   id: z.string(),
   title: z.string(),
@@ -42,11 +108,13 @@ export const AssignmentResponseV2Schema = z.object({
   due_at: z.string(),
   description: z.string(),
   domain: z.string(),
-  rubric: z.object({
-    rubric_id: z.string(),
-    criteria: z.array(RubricCriterionSchema)
-  }).optional(),
-  created_at: z.string()
+  rubric: z
+    .object({
+      rubric_id: z.string(),
+      criteria: z.array(RubricCriterionSchema),
+    })
+    .optional(),
+  created_at: z.string(),
 });
 
 export type AssignmentResponseV2DTO = z.infer<typeof AssignmentResponseV2Schema>;
