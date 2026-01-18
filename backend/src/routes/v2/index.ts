@@ -1,5 +1,4 @@
 import express from 'express';
-import placeholder from './placeholder.js';
 import assignmentsV2 from './assignments.js';
 import submissionsV2 from './submissions.js';
 import utilsV2 from './utils.js';
@@ -15,6 +14,5 @@ router.use(studMode);
 router.use('/assignments', assignmentsV2);
 router.use('/submissions', submissionsV2);
 router.use('/utils', utilsV2);
-router.use('/placeholder', placeholder);
 
 export default router;
