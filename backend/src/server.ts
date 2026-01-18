@@ -657,6 +657,20 @@ app.get('/', (req: Request, res: Response) => {
             </div>
 
             <div class="api-section">
+                <h2>Assignment API v2</h2>
+
+                <div class="api-form">
+                    <h3>PDF Pre-processing (Parse PDF without saving)</h3>
+                    <div class="form-group">
+                        <label>PDF File:</label>
+                        <input type="file" id="v2ParsePdfFile" accept=".pdf">
+                    </div>
+                    <button onclick="testV2ParsePdf()">Parse PDF</button>
+                    <div id="v2ParsePdfResponse" class="response" style="display:none;"></div>
+                </div>
+            </div>
+
+            <div class="api-section">
                 <h2>Submission APIs</h2>
                 
                 <div class="api-form">
@@ -1579,6 +1593,43 @@ app.get('/', (req: Request, res: Response) => {
                 });
 
                 showResponse('deleteSubmissionResponse', result.data, !result.success);
+            }
+
+            // Assignment API v2 - PDF Pre-processing
+            async function testV2ParsePdf() {
+                const fileInput = document.getElementById('v2ParsePdfFile');
+
+                if (!fileInput.files[0]) {
+                    showResponse('v2ParsePdfResponse', {
+                        status: 'CLIENT_VALIDATION',
+                        error: 'PDF file is required (client-side validation - no request sent)'
+                    }, true);
+                    return;
+                }
+
+                const formData = new FormData();
+                formData.append('pdf', fileInput.files[0]);
+
+                try {
+                    const response = await fetch('/api/v2/utils/parse-pdf', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const result = await response.json();
+                    // Add status code to the response
+                    const responseWithStatus = {
+                        status: response.status,
+                        statusText: response.statusText,
+                        ...result
+                    };
+                    showResponse('v2ParsePdfResponse', responseWithStatus, !response.ok);
+                } catch (error) {
+                    showResponse('v2ParsePdfResponse', {
+                        status: 'NETWORK_ERROR',
+                        error: error.message
+                    }, true);
+                }
             }
         </script>
     </body>
