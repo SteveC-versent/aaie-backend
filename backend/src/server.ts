@@ -552,7 +552,7 @@ app.get('/', (req: Request, res: Response) => {
                         <label>Chat Log (optional, JSON array of {role,message}):</label>
                         <textarea id="v2SubmitChatLog" rows="4" placeholder='[{"role":"user","message":"..."}]'></textarea>
                     </div>
-                    <button onclick="submitV2Assignment()">Submit v2 Assignment</button>
+                    <button onclick="submitV2Submission()">Submit v2 Submission</button>
                     <div id="submitV2Response" class="response" style="display:none;"></div>
                 </div>
                 
@@ -1276,7 +1276,7 @@ app.get('/', (req: Request, res: Response) => {
             }
                 
             // v2 interactive submit to assignment
-            async function submitV2Assignment() {
+            async function submitV2Submission() {
                 const aid = document.getElementById('v2SubmitAssignmentId').value;
                 const studentId = document.getElementById('v2SubmitStudentId').value;
                 const studentName = document.getElementById('v2SubmitStudentName').value;
