@@ -5,7 +5,7 @@ import AssignmentV2 from '../../models/v2/Assignment.js';
 import logger from '../../utils/logger.js';
 import { evaluateSubmissionV2 } from '../../services/pipeline-adapter-v2.js';
 import { SubmissionCreateDTO } from '../../types/dto/v2/submission.js';
-import type { AssignmentResponseV2DTO } from '../../types/dto/v2/assignment.js';
+import type { AssignmentResponseV2DTO, AssignmentLean } from '../../types/dto/v2/assignment.js';
 import { SubmissionStatusUpdateDTO } from '../../types/dto/v2/submission.js';
 
 /**
@@ -192,22 +192,22 @@ export const submit = async (req: Request, res: Response): Promise<void> => {
       performance_descriptors?: PerformanceDescriptors;
     };
 
-    type AssignmentRubric = {
-      rubric_id: string;
-      criteria: AssignmentCriterion[];
-    };
+    // type AssignmentRubric = {
+    //   rubric_id: string;
+    //   criteria: AssignmentCriterion[];
+    // };
 
-    type AssignmentLean = {
-      _id?: mongoose.Types.ObjectId | string;
-      id?: string;
-      created_at?: Date | string;
-      description?: string;
-      title?: string;
-      unit_code?: string;
-      due_at?: string;
-      domain?: string;
-      rubric?: AssignmentRubric;
-    };
+    // type AssignmentLean = {
+    //   _id?: mongoose.Types.ObjectId | string;
+    //   id?: string;
+    //   created_at?: Date | string;
+    //   description?: string;
+    //   title?: string;
+    //   unit_code?: string;
+    //   due_at?: string;
+    //   domain?: string;
+    //   rubric?: AssignmentRubric;
+    // };
 
     // map assignment to the pipeline shape (convert Date -> string and ensure performance_descriptors keys)
     const assignmentTyped = assignment as AssignmentLean;

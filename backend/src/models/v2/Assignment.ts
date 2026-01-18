@@ -14,7 +14,13 @@ export interface AssignmentV2Document extends Document {
       name: string;
       description: string;
       weight: number;
-      performance_descriptors: Record<string, string>;
+      performance_descriptors: {    //performance_descriptors: Record<string, string>};
+        excellent: string;
+        good: string;
+        average: string;
+        needs_improvement: string;
+        poor: string;
+      };
     }>;
   };
   rubric_version?: number;

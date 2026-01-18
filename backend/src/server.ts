@@ -364,303 +364,57 @@ app.get('/', (req: Request, res: Response) => {
             ` : ''}
 
             <div class="api-section">
-                <h2> LLM Pipeline APIs (Real Gemini API)</h2>
-                
-                <div class="api-form">
-                    <h3>1. AI Classification</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="llmDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
+                <h2>Version 2 Assignment APIs</h2>
+                    <div class="api-form">
+                        <h3>Create Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Title:</label>
+                            <input type="text" id="v2CreateTitle" value="Test V2 Assignment">
+                        </div>
+                        <div class="form-group">
+                            <label>Unit Code:</label>
+                            <input type="text" id="v2CreateUnitCode" value="SIT000">
+                        </div>
+                        <div class="form-group">
+                            <label>Domain:</label>
+                            <input type="text" id="v2CreateDomain" value="general">
+                        </div>
+                        <div class="form-group">
+                            <label>Due Date (YYYY-MM-DD):</label>
+                            <input type="text" id="v2CreateDueDate" value="2026-12-31">
+                        </div>
+                        <div class="form-group">
+                            <label>Description:</label>
+                            <textarea id="v2CreateDescription" rows="3">test</textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Rubric JSON (weights must sum to 100):</label>
+                            <textarea id="v2CreateRubric" rows="10">{"rubric_id":"rub_1","criteria":[{"criterion_id":"c1","name":"Quality","description":"Overall","weight":100,"performance_descriptors":{"excellent":"...","good":"...","average":"...","needs_improvement":"...","poor":"..."}}]}</textarea>
+                        </div>
+                        <button onclick="createAssignmentV2()">Create Assignment (v2)</button>
+                        <div id="v2CreateResponse" class="response" style="display:none;"></div>
                     </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="llmPrompt" rows="2">Analyze the impact of blockchain technology on financial reporting.</textarea>
+                    <div class="api-form">
+                        <h3>List Assignments v2</h3>
+                        <p style="font-size:13px;color:#666;margin-bottom:8px">Lists assignments using controller defaults (no client-side filters).</p>
+                        <button onclick="listAssignmentsV2()">List Assignments (v2)</button>
+                        <div id="v2ListResponse" class="response" style="display:none;"></div>
                     </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="llmSubmission" rows="4">Blockchain technology has the potential to revolutionize financial reporting by providing immutable records and real-time verification. This technology can enhance transparency and reduce fraud in financial statements.</textarea>
+                    <div class="api-form">
+                        <h3>Get Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Assignment ID:</label>
+                            <input type="text" id="v2GetId" placeholder="paste assignment id here">
+                        </div>
+                        <button onclick="getAssignmentV2()">Get Assignment (v2)</button>
+                        <div id="v2GetResponse" class="response" style="display:none;"></div>
                     </div>
-                    <button onclick="testLLMClassification()">Test AI Classification</button>
-                    <div id="llmClassifyResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>2. Confidence Scoring</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="confidenceDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="confidencePrompt" rows="2">Evaluate this submission for quality and authenticity.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="confidenceSubmission" rows="4">This is a comprehensive analysis of the topic. I have thoroughly researched the subject matter and provided detailed insights based on my understanding.</textarea>
-                    </div>
-                    <button onclick="testLLMConfidence()">Test Confidence Scoring</button>
-                    <div id="llmConfidenceResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>3. Rubric-Based Evaluation</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="rubricDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="rubricPrompt" rows="2">Evaluate this submission against the rubric criteria for understanding, analysis, and writing quality.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="rubricSubmission" rows="4">This submission demonstrates a clear understanding of the key concepts. The analysis is thorough and well-structured, with good use of examples and evidence to support the arguments presented.</textarea>
-                    </div>
-                    <button onclick="testLLMRubric()">Test Rubric Evaluation</button>
-                    <div id="llmRubricResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>4. Comprehensive Feedback</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="feedbackDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="feedbackPrompt" rows="2">Provide comprehensive feedback on this submission, including strengths, weaknesses, and improvement suggestions.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="feedbackSubmission" rows="4">This is my analysis of the topic. I think the main points are important and I have tried to explain them clearly. There are some areas that could be improved but overall I believe this covers the key concepts.</textarea>
-                    </div>
-                    <button onclick="testLLMFeedback()">Test Comprehensive Feedback</button>
-                    <div id="llmFeedbackResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>5. Complete Evaluation (All-in-One)</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="evaluateDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="evaluatePrompt" rows="2">Provide a complete evaluation of this submission including classification, confidence, rubric scores, and comprehensive feedback.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="evaluateSubmission" rows="4">This submission presents a detailed analysis of the topic with clear arguments and supporting evidence. The writing is well-structured and demonstrates good understanding of the key concepts.</textarea>
-                    </div>
-                    <button onclick="testLLMEvaluation()">Test Complete Evaluation</button>
-                    <div id="llmEvaluateResponse" class="response" style="display:none;"></div>
-                </div>
             </div>
 
-            <div class="api-section">
-                <h2> PDF Submission & Rubric Evaluation APIs</h2>
-                
+             <div class="api-section">
+                <h2>Version 2 ParsePDF Util API</h2>
                 <div class="api-form">
-                    <h3>1. PDF Submission (with LLM Classification)</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="pdfAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="pdfStudentId" value="student1">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Name:</label>
-                        <input type="text" id="pdfStudentName" value="John Doe">
-                    </div>
-                    <div class="form-group">
-                        <label>PDF File:</label>
-                        <input type="file" id="pdfFile" accept=".pdf">
-                    </div>
-                    <button onclick="testPDFSubmission()">Test PDF Submission</button>
-                    <div id="pdfSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>2. Text Submission with Rubric Evaluation</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="textDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="textStudentId" value="student1">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="textSubmission" rows="6">This is a comprehensive analysis of the topic. I have thoroughly researched the subject matter and provided detailed insights based on my understanding of the key concepts.</textarea>
-                    </div>
-                    <button onclick="testRubricEvaluation()">Test Rubric Evaluation</button>
-                    <div id="rubricEvaluationResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>3. Backend LLM Integration Test</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="backendDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="backendPrompt" rows="2">Evaluate this submission for quality and authenticity.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="backendSubmission" rows="4">This is my personal analysis. I believe that we need to consider multiple perspectives when examining this issue.</textarea>
-                    </div>
-                    <button onclick="testBackendLLM()">Test Backend LLM Integration</button>
-                    <div id="backendLLMResponse" class="response" style="display:none;"></div>
-                </div>
-            </div>
-
-            <div class="api-section">
-                <h2>Assignment APIs</h2>
-                
-                <div class="api-form">
-                    <h3>Create Test Assignment (for PDF Submission)</h3>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="testAssignmentTitle" value="Test Assignment for PDF Submission">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code (Domain):</label>
-                        <select id="testAssignmentUnitCode">
-                            <option value="accounting">Accounting</option>
-                            <option value="engineering">Engineering</option>
-                            <option value="it">IT</option>
-                            <option value="psychology">Psychology</option>
-                            <option value="teaching">Teaching</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="testAssignmentDescription" rows="3">Test assignment for PDF submission with LLM classification</textarea>
-                    </div>
-                    <button onclick="createTestAssignment()">Create Test Assignment</button>
-                    <div id="testAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-                
-                <div class="api-form">
-                    <h3>Create Assignment</h3>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="assignmentTitle" value="Test Assignment">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code:</label>
-                        <input type="text" id="assignmentUnitCode" value="CS101">
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="assignmentDescription" rows="3">Test assignment description</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Due Date:</label>
-                        <input type="datetime-local" id="assignmentDueDate" value="2024-12-31T23:59">
-                    </div>
-                    <button onclick="createAssignment()">Create Assignment</button>
-                    <div id="createAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>List Assignments</h3>
-                    <button onclick="listAssignments()">Get Assignments</button>
-                    <div id="listAssignmentsResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Submit to Assignment</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="submitAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="submitStudentId" value="student1">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Name:</label>
-                        <input type="text" id="submitStudentName" value="John Doe">
-                    </div>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="submitDomain">
-                            <option value="accounting">Accounting</option>
-                            <option value="engineering">Engineering</option>
-                            <option value="it">IT</option>
-                            <option value="psychology">Psychology</option>
-                            <option value="teaching">Teaching</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Content:</label>
-                        <textarea id="submitContent" rows="6">This is my personal analysis of AI. I believe that artificial intelligence has both benefits and challenges.</textarea>
-                    </div>
-                    <button onclick="submitToAssignment()">Submit</button>
-                    <div id="submitResponse" class="response" style="display:none;"></div>
-                </div>
-            </div>
-
-            <div class="api-section">
-                <h2>Assignment API v2</h2>
-
-                <div class="api-form">
-                    <h3>PDF Pre-processing (Parse PDF without saving)</h3>
+                    <h3>PDF Pre-processing (Parse Submission PDF file without saving)</h3>
                     <div class="form-group">
                         <label>PDF File:</label>
                         <input type="file" id="v2ParsePdfFile" accept=".pdf">
@@ -671,160 +425,7 @@ app.get('/', (req: Request, res: Response) => {
             </div>
 
             <div class="api-section">
-                <h2>Submission APIs</h2>
-                
-                <div class="api-form">
-                    <h3>Get Submission Details</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="getSubmissionId" placeholder="Enter submission ID">
-                    </div>
-                    <button onclick="getSubmission()">Get Submission</button>
-                    <div id="getSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Submission Status</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="updateStatusId" placeholder="Enter submission ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Status:</label>
-                        <select id="updateStatus">
-                            <option value="draft">Draft</option>
-                            <option value="submitted">Submitted</option>
-                            <option value="reviewed">Reviewed</option>
-                            <option value="needs_followup">Needs Follow-up</option>
-                            <option value="archived">Archived</option>
-                        </select>
-                    </div>
-                    <button onclick="updateSubmissionStatus()">Update Status</button>
-                    <div id="updateStatusResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Assignment</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="updateAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="updateAssignmentTitle">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code:</label>
-                        <input type="text" id="updateAssignmentUnitCode">
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="updateAssignmentDescription" rows="3"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Due Date:</label>
-                        <input type="datetime-local" id="updateAssignmentDueDate">
-                    </div>
-                    <button onclick="updateAssignment()">Update Assignment</button>
-                    <div id="updateAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Delete Assignment</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="deleteAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <button onclick="deleteAssignment()">Delete Assignment</button>
-                    <div id="deleteAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Assignment V2 (PUT)</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="v2_assignment_id_update" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="v2_title" placeholder="Enter title">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code:</label>
-                        <input type="text" id="v2_unit_code" placeholder="Enter unit code">
-                    </div>
-                    <div class="form-group">
-                        <label>Due At (ISO date):</label>
-                        <input type="text" id="v2_due_at" placeholder="2024-12-31T23:59:59Z">
-                    </div>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <input type="text" id="v2_domain" placeholder="Enter domain">
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="v2_assignment_description" placeholder="Enter assignment description"></textarea>
-                    </div>
-                    <button onclick="updateAssignmentV2()">Update Assignment V2</button>
-                    <div id="updateAssignmentV2Response" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Delete Assignment V2 (DELETE)</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="v2_assignment_id_delete" placeholder="Enter assignment ID">
-                    </div>
-                    <button onclick="deleteAssignmentV2()">Delete Assignment V2</button>
-                    <div id="deleteAssignmentV2Response" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Submission</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="updateSubmissionId" placeholder="Enter submission ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="updateSubmissionStudentId">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Name:</label>
-                        <input type="text" id="updateSubmissionStudentName">
-                    </div>
-                    <div class="form-group">
-                        <label>Content:</label>
-                        <textarea id="updateSubmissionContent" rows="6"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Status:</label>
-                        <select id="updateSubmissionStatus">
-                            <option value="draft">Draft</option>
-                            <option value="submitted">Submitted</option>
-                            <option value="reviewed">Reviewed</option>
-                            <option value="needs_followup">Needs Follow-up</option>
-                            <option value="archived">Archived</option>
-                        </select>
-                    </div>
-                    <button onclick="updateSubmission()">Update Submission</button>
-                    <div id="updateSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Delete Submission</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="deleteSubmissionId" placeholder="Enter submission ID">
-                    </div>
-                    <button onclick="deleteSubmission()">Delete Submission</button>
-                    <div id="deleteSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-            </div>
-
-            <div class="api-section">
                 <h2>Version 2 Submission APIs</h2>
-
                 <div class="api-form">
                     <h3>List v2 Submissions</h3>
                     <button onclick="listV2Submissions()">List v2 Submissions</button>
@@ -942,19 +543,6 @@ app.get('/', (req: Request, res: Response) => {
                 element.style.display = 'block';
                 element.innerHTML = JSON.stringify(data, null, 2);
                 element.className = 'response ' + (isError ? 'error' : 'success');
-            }
-
-            function getToken() {
-                return localStorage.getItem('AAIE_TOKEN') || window.AAIE_TOKEN || currentToken;
-            }
-
-            function authHeaders() {
-                const token = getToken();
-                const headers = { 'Content-Type': 'application/json' };
-                if (token) {
-                    headers['Authorization'] = 'Bearer ' + token;
-                }
-                return headers;
             }
 
             function getHeaders() {
@@ -1227,8 +815,6 @@ app.get('/', (req: Request, res: Response) => {
 
                 if (result.success && result.data.token) {
                     currentToken = result.data.token;
-                    localStorage.setItem('AAIE_TOKEN', currentToken);
-                    window.AAIE_TOKEN = currentToken;
                     document.getElementById('currentToken').textContent = currentToken;
                     document.getElementById('tokenDisplay').style.display = 'block';
                 }
@@ -1595,77 +1181,6 @@ app.get('/', (req: Request, res: Response) => {
                 showResponse('deleteAssignmentResponse', result.data, !result.success);
             }
 
-            async function updateAssignmentV2() {
-                const assignmentId = document.getElementById('v2_assignment_id_update').value;
-                if (!assignmentId) {
-                    showResponse('updateAssignmentV2Response', { error: 'Please enter an assignment ID' }, true);
-                    return;
-                }
-
-                const data = {};
-                const title = document.getElementById('v2_title').value;
-                const unitCode = document.getElementById('v2_unit_code').value;
-                const dueAt = document.getElementById('v2_due_at').value;
-                const description = document.getElementById('v2_assignment_description').value;
-
-                if (title) data.title = title;
-                if (unitCode) data.unit_code = unitCode;
-                if (dueAt) data.due_at = dueAt;
-                if (description) data.assignment_description = description;
-
-                if (Object.keys(data).length === 0) {
-                    showResponse('updateAssignmentV2Response', { error: 'Please provide at least one field to update' }, true);
-                    return;
-                }
-
-                try {
-                    const response = await fetch('/api/v2/assignments/' + assignmentId, {
-                        method: 'PUT',
-                        headers: authHeaders(),
-                        body: JSON.stringify(data)
-                    });
-                    const result = await response.json();
-                    const pre = document.getElementById('updateAssignmentV2Response');
-                    if (pre) {
-                        pre.style.display = 'block';
-                        pre.innerHTML = response.status + '\n' + JSON.stringify(result, null, 2);
-                        pre.className = 'response ' + (response.ok ? 'success' : 'error');
-                    }
-                } catch (error) {
-                    showResponse('updateAssignmentV2Response', { error: error.message }, true);
-                }
-            }
-
-            async function deleteAssignmentV2() {
-                const assignmentId = document.getElementById('v2_assignment_id_delete').value;
-                if (!assignmentId) {
-                    showResponse('deleteAssignmentV2Response', { error: 'Please enter an assignment ID' }, true);
-                    return;
-                }
-
-                try {
-                    const response = await fetch('/api/v2/assignments/' + assignmentId, {
-                        method: 'DELETE',
-                        headers: authHeaders()
-                    });
-                    let result;
-                    const contentType = response.headers.get('content-type');
-                    if (contentType && contentType.includes('application/json')) {
-                        result = await response.json();
-                    } else {
-                        result = { status: response.status, statusText: response.statusText };
-                    }
-                    const pre = document.getElementById('deleteAssignmentV2Response');
-                    if (pre) {
-                        pre.style.display = 'block';
-                        pre.innerHTML = response.status + '\n' + JSON.stringify(result, null, 2);
-                        pre.className = 'response ' + (response.ok ? 'success' : 'error');
-                    }
-                } catch (error) {
-                    showResponse('deleteAssignmentV2Response', { error: error.message }, true);
-                }
-            }
-
             async function updateSubmission() {
                 const submissionId = document.getElementById('updateSubmissionId').value;
                 if (!submissionId) {
@@ -1837,10 +1352,12 @@ app.get('/', (req: Request, res: Response) => {
                     showResponse('rcProfileV2Response', { status: res.status, ok: res.ok, data });
                 } catch (err) {
                     showResponse('rcProfileV2Response', { error: String(err) }, true);
-            // Assignment API v2 - PDF Pre-processing
+                }
+            }
+            
+            // Version 2 ParsePDF Util API for PDF text extraction of Submission
             async function testV2ParsePdf() {
                 const fileInput = document.getElementById('v2ParsePdfFile');
-
                 if (!fileInput.files[0]) {
                     showResponse('v2ParsePdfResponse', {
                         status: 'CLIENT_VALIDATION',
@@ -1848,16 +1365,13 @@ app.get('/', (req: Request, res: Response) => {
                     }, true);
                     return;
                 }
-
                 const formData = new FormData();
                 formData.append('pdf', fileInput.files[0]);
-
                 try {
                     const response = await fetch('/api/v2/utils/parse-pdf', {
                         method: 'POST',
                         body: formData
                     });
-
                     const result = await response.json();
                     // Add status code to the response
                     const responseWithStatus = {
@@ -1871,6 +1385,70 @@ app.get('/', (req: Request, res: Response) => {
                         status: 'NETWORK_ERROR',
                         error: error.message
                     }, true);
+                }
+            }
+            
+            // Version 2 Assignment APIs helper functions
+
+            async function createAssignmentV2() {
+                const title = document.getElementById('v2CreateTitle').value;
+                const unit_code = document.getElementById('v2CreateUnitCode').value;
+                const domain = document.getElementById('v2CreateDomain').value;
+                const dueDateRaw = document.getElementById('v2CreateDueDate').value;
+                const description = document.getElementById('v2CreateDescription').value;
+                const rubricRaw = document.getElementById('v2CreateRubric').value;
+
+                let rubric = null;
+                try {
+                    rubric = JSON.parse(rubricRaw);
+                } catch (err) {
+                    showResponse('v2CreateResponse', { error: 'Invalid rubric JSON: ' + String(err) }, true);
+                    return;
+                }
+
+                const payload = {
+                    title,
+                    unit_code,
+                    domain,
+                    description,
+                    due_at: dueDateRaw ? new Date(dueDateRaw).toISOString() : undefined,
+                    rubric
+                };
+
+                try {
+                    const res = await fetch('/api/v2/assignments', {
+                        method: 'POST',
+                        headers: getHeaders(),
+                        body: JSON.stringify(payload)
+                    });
+                    const data = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                    showResponse('v2CreateResponse', { status: res.status, ok: res.ok, data }, !res.ok);
+                } catch (err) {
+                    showResponse('v2CreateResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function listAssignmentsV2() {
+                try {
+                    const result = await makeRequest('/api/v2/assignments');
+                    showResponse('v2ListResponse', result.data, !result.success);
+                } catch (err) {
+                    showResponse('v2ListResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function getAssignmentV2() {
+                const id = document.getElementById('v2GetId').value;
+                if (!id) {
+                    showResponse('v2GetResponse', { error: 'Please enter an assignment ID' }, true);
+                    return;
+                }
+
+                try {
+                    const result = await makeRequest('/api/v2/assignments/' + encodeURIComponent(id));
+                    showResponse('v2GetResponse', result.data, !result.success);
+                } catch (err) {
+                    showResponse('v2GetResponse', { error: String(err) }, true);
                 }
             }
         </script>
