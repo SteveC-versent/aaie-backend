@@ -105,9 +105,10 @@ const BoolQuery = z.preprocess((v) => {
 
 export const AssignmentListQuerySchema = z
   .object({
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-    page: z.coerce.number().int().min(1).default(1),
-    offset: z.coerce.number().int().min(0).optional(),
+    // Removed pagination parameters for compatible with frontend
+    //limit: z.coerce.number().int().min(1).max(100).default(20),
+    //page: z.coerce.number().int().min(1).default(1),
+    //offset: z.coerce.number().int().min(0).optional(),
 
     sort_by: z.enum(['created_at', 'due_date', 'due_at', 'title']).default('created_at'),
     sort_order: z.enum(['asc', 'desc']).default('desc'),
