@@ -1,5 +1,5 @@
 import express from 'express';
-
+import { submit } from '../../controllers/v2/submissions-controller.js';
 import {
   createAssignment,
   listAssignments,
@@ -60,5 +60,10 @@ router.delete(
   requireRole('educator', 'admin'),
   deleteAssignment
 );
+
+// POST /assignments/:id/submit
+// Require authentication for submissions (educators/admin only in v2)
+import { SubmissionCreateSchema } from '../../types/dto/v2/submission.js';
+router.post('/:id/submit', authMiddleware, requireRole('educator', 'admin'), validate(SubmissionCreateSchema), submit);
 
 export default router;

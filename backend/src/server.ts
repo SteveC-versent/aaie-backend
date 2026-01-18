@@ -821,6 +821,117 @@ app.get('/', (req: Request, res: Response) => {
                     <div id="deleteSubmissionResponse" class="response" style="display:none;"></div>
                 </div>
             </div>
+
+            <div class="api-section">
+                <h2>Version 2 Submission APIs</h2>
+
+                <div class="api-form">
+                    <h3>List v2 Submissions</h3>
+                    <button onclick="listV2Submissions()">List v2 Submissions</button>
+                    <div id="listV2SubmissionsResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Get v2 Submission</h3>
+                    <div class="form-group">
+                        <label>Submission ID:</label>
+                        <input type="text" id="getV2SubmissionId" placeholder="Enter submission ID">
+                    </div>
+                    <button onclick="getV2Submission()">Get v2 Submission</button>
+                    <div id="getV2SubmissionResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Get v2 Submission Status</h3>
+                    <div class="form-group">
+                        <label>Submission ID:</label>
+                        <input type="text" id="getV2StatusId" placeholder="Enter submission ID">
+                    </div>
+                    <button onclick="getV2SubmissionStatus()">Get v2 Status</button>
+                    <div id="getV2StatusResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Update v2 Submission Status</h3>
+                    <div class="form-group">
+                        <label>Submission ID:</label>
+                        <input type="text" id="updateV2StatusId" placeholder="Enter submission ID">
+                    </div>
+                    <div class="form-group">
+                        <label>Status:</label>
+                        <select id="updateV2Status">
+                            <option value="draft">Draft</option>
+                            <option value="submitted">Submitted</option>
+                            <option value="reviewed">Reviewed</option>
+                            <option value="needs_followup">Needs Follow-up</option>
+                            <option value="archived">Archived</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Educator Notes (optional):</label>
+                        <input type="text" id="updateV2EducatorNotes">
+                    </div>
+                    <button onclick="updateV2SubmissionStatus()">Update v2 Status</button>
+                    <div id="updateV2StatusResponse" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Delete v2 Submission</h3>
+                    <div class="form-group">
+                        <label>Submission ID:</label>
+                        <input type="text" id="deleteV2SubmissionId" placeholder="Enter submission ID">
+                    </div>
+                    <button onclick="deleteV2Submission()">Delete v2 Submission</button>
+                    <div id="deleteV2SubmissionResponse" class="response" style="display:none;"></div>
+                </div>
+                
+                <div class="api-form">
+                    <h3>Submit v2 Text Submission to Assignment</h3>
+                    <div class="form-group">
+                        <label>Assignment ID:</label>
+                        <input type="text" id="v2SubmitAssignmentId" placeholder="Enter assignment ID">
+                    </div>
+                    <div class="form-group">
+                        <label>Student ID:</label>
+                        <input type="text" id="v2SubmitStudentId" value="student1">
+                    </div>
+                    <div class="form-group">
+                        <label>Student Name:</label>
+                        <input type="text" id="v2SubmitStudentName" value="Test Student">
+                    </div>
+                    <div class="form-group">
+                        <label>Final Submission:</label>
+                        <textarea id="v2SubmitFinalSubmission" rows="6">This is a sample submission for interactive testing.</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>Chat Log (optional, JSON array of {role,message}):</label>
+                        <textarea id="v2SubmitChatLog" rows="4" placeholder='[{"role":"user","message":"..."}]'></textarea>
+                    </div>
+                    <button onclick="submitV2Assignment()">Submit v2 Assignment</button>
+                    <div id="submitV2Response" class="response" style="display:none;"></div>
+                </div>
+                
+                <div class="api-form">
+                    <h3>Manually Re-run Evaluation for v2 Submission</h3>
+                    <div class="form-group">
+                        <label>Submission ID:</label>
+                        <input type="text" id="evalV2SubmissionId" placeholder="Enter submission ID">
+                    </div>
+                    <button onclick="reRunEvaluation()">Manually Re-run Evaluation</button>
+                    <div id="evaluateV2Response" class="response" style="display:none;"></div>
+                </div>
+
+                <div class="api-form">
+                    <h3>Manually Re-run RcProfile for v2 Submission</h3>
+                    <div class="form-group">
+                        <label>Submission ID:</label>
+                        <input type="text" id="rcProfileV2SubmissionId" placeholder="Enter submission ID">
+                    </div>
+                    <button onclick="reRunRcProfile()">Re-run RcProfile</button>
+                    <div id="rcProfileV2Response" class="response" style="display:none;"></div>
+                </div>
+            </div>
+
         </div>
 
         <script>
@@ -1595,6 +1706,137 @@ app.get('/', (req: Request, res: Response) => {
                 showResponse('deleteSubmissionResponse', result.data, !result.success);
             }
 
+            // v2 Submission API helpers
+            async function listV2Submissions() {
+                const result = await makeRequest('/api/v2/submissions');
+                showResponse('listV2SubmissionsResponse', result.data, !result.success);
+            }
+
+            async function getV2Submission() {
+                const submissionId = document.getElementById('getV2SubmissionId').value;
+                if (!submissionId) {
+                    showResponse('getV2SubmissionResponse', { error: 'Please enter a submission ID' }, true);
+                    return;
+                }
+
+                const result = await makeRequest('/api/v2/submissions/' + submissionId);
+                showResponse('getV2SubmissionResponse', result.data, !result.success);
+            }
+
+            async function getV2SubmissionStatus() {
+                const submissionId = document.getElementById('getV2StatusId').value;
+                if (!submissionId) {
+                    showResponse('getV2StatusResponse', { error: 'Please enter a submission ID' }, true);
+                    return;
+                }
+
+                const result = await makeRequest('/api/v2/submissions/' + submissionId + '/status');
+                showResponse('getV2StatusResponse', result.data, !result.success);
+            }
+
+            async function updateV2SubmissionStatus() {
+                const submissionId = document.getElementById('updateV2StatusId').value;
+                if (!submissionId) {
+                    showResponse('updateV2StatusResponse', { error: 'Please enter a submission ID' }, true);
+                    return;
+                }
+
+                const data = { status: document.getElementById('updateV2Status').value };
+                const notes = document.getElementById('updateV2EducatorNotes').value;
+                if (notes) data['educator_notes'] = notes;
+
+                const result = await makeRequest('/api/v2/submissions/' + submissionId + '/status', {
+                    method: 'PATCH',
+                    body: JSON.stringify(data)
+                });
+                showResponse('updateV2StatusResponse', result.data, !result.success);
+            }
+
+            async function deleteV2Submission() {
+                const submissionId = document.getElementById('deleteV2SubmissionId').value;
+                if (!submissionId) {
+                    showResponse('deleteV2SubmissionResponse', { error: 'Please enter a submission ID' }, true);
+                    return;
+                }
+
+                const result = await makeRequest('/api/v2/submissions/' + submissionId, { method: 'DELETE' });
+                showResponse('deleteV2SubmissionResponse', result.data, !result.success);
+            }
+                
+            // v2 interactive submit to assignment
+            async function submitV2Assignment() {
+                const aid = document.getElementById('v2SubmitAssignmentId').value;
+                const studentId = document.getElementById('v2SubmitStudentId').value;
+                const studentName = document.getElementById('v2SubmitStudentName').value;
+                const finalSubmission = document.getElementById('v2SubmitFinalSubmission').value;
+                const chatLogRaw = document.getElementById('v2SubmitChatLog').value.trim();
+
+                if (!aid) {
+                    showResponse('submitV2Response', { error: 'Assignment ID is required' }, true);
+                    return;
+                }
+
+                const payload = { student_id: studentId, student_name: studentName, final_submission: finalSubmission };
+                if (chatLogRaw) {
+                    try {
+                        const parsed = JSON.parse(chatLogRaw);
+                        if (Array.isArray(parsed) && parsed.length > 0) payload.chat_log = parsed;
+                    } catch (err) {
+                        showResponse('submitV2Response', { error: 'Invalid chat_log JSON' }, true);
+                        return;
+                    }
+                }
+
+                try {
+                    const res = await fetch('/api/v2/assignments/' + encodeURIComponent(aid) + '/submit', {
+                        method: 'POST',
+                        headers: getHeaders(),
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                    showResponse('submitV2Response', { status: res.status, ok: res.ok, data });
+                } catch (err) {
+                    showResponse('submitV2Response', { error: String(err) }, true);
+                }
+            }
+
+            // v2 manually re-run evaluation for a submission
+            async function reRunEvaluation() {
+                const sid = document.getElementById('evalV2SubmissionId').value;
+                if (!sid) {
+                    showResponse('evaluateV2Response', { error: 'Submission ID is required' }, true);
+                    return;
+                }
+
+                try {
+                    const res = await fetch('/api/v2/submissions/' + encodeURIComponent(sid) + '/evaluate', {
+                        method: 'POST',
+                        headers: getHeaders()
+                    });
+                    const data = await (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                    showResponse('evaluateV2Response', { status: res.status, ok: res.ok, data });
+                } catch (err) {
+                    showResponse('evaluateV2Response', { error: String(err) }, true);
+                }
+            }
+
+            // v2 manually re-run RC Profile for a submission
+            async function reRunRcProfile() {
+                const sid = document.getElementById('rcProfileV2SubmissionId').value;
+                if (!sid) {
+                    showResponse('rcProfileV2Response', { error: 'Submission ID is required' }, true);
+                    return;
+                }
+
+                try {
+                    const res = await fetch('/api/v2/submissions/' + encodeURIComponent(sid) + '/rc-profile', {
+                        method: 'POST',
+                        headers: getHeaders()
+                    });
+                    const data = await (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                    showResponse('rcProfileV2Response', { status: res.status, ok: res.ok, data });
+                } catch (err) {
+                    showResponse('rcProfileV2Response', { error: String(err) }, true);
             // Assignment API v2 - PDF Pre-processing
             async function testV2ParsePdf() {
                 const fileInput = document.getElementById('v2ParsePdfFile');

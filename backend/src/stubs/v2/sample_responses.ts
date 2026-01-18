@@ -1,29 +1,22 @@
-import { LLMEvaluationResponse } from '../../services/llm-pipeline-service.js';
+import { LLMEvaluationResponse } from '../../services/llm-pipeline-service-v2.js';
 
 export function getEvaluation(_submission: unknown, _assignment: unknown): LLMEvaluationResponse {
   // mark parameters as used to satisfy lint rules
   void _submission;
   void _assignment;
-  return {
-    classification: { label: 'Human', confidence: 0.92 },
-    rubric_scores: {
-      scores: [
-        { criterion_id: 'c1', name: 'Conceptual Understanding', rating: 'good' },
-        { criterion_id: 'c2', name: 'Application', rating: 'average' }
-      ]
-    },
-    feedback: {
-      overall_grade: 'Good',
-      reasoning: 'Solid understanding with room to improve practical examples.',
-      criteria: [
-        { criterion_id: 'c1', reasoning: 'Clear explanations', rating: 'good' },
-        { criterion_id: 'c2', reasoning: 'Limited real-world examples', rating: 'average' }
-      ],
-      strengths: 'Clear structure, coherent arguments',
-      weaknesses: 'Examples could be deeper',
-      improvement_tips: 'Provide more case studies and link to theory.'
-    }
-  } as LLMEvaluationResponse;
+  return [{
+      "index": 1,
+      "quality": null,
+      "authorship": null,
+      "criterion_scores": {
+        "Impact Analysis": 2
+      },
+      "criterion_feedback": {
+        "Impact Analysis": "The submission provides a very surface-level overview, identifying potential benefits without offering any detailed analysis of how blockchain impacts financial reporting or specific areas within it."
+      },
+      "weighted_score_percent": 20,
+      "feedback": "═════════════════════════════════════════════════════════\nEDUCATOR FEEDBACK & ACTIONABLE INSIGHTS\n═════════════════════════════════════════════════════════\nThe submission correctly identifies key potential benefits of blockchain, such as immutable records, real-time verification, enhanced transparency, and fraud reduction in financial reporting. However, the analysis is extremely brief and surface-level, lacking the depth required to fully address the prompt. To improve, future work should elaborate on *how* these impacts manifest, provide specific examples within financial reporting processes, discuss challenges, and explore various facets of financial reporting affected. This would demonstrate a more comprehensive and critical understanding of the topic."
+    }] as LLMEvaluationResponse;
 }
 
 export function getRcProfile(_submission: unknown, _assignment: unknown): Record<string, unknown> {
