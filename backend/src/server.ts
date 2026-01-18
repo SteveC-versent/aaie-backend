@@ -409,6 +409,50 @@ app.get('/', (req: Request, res: Response) => {
                         <button onclick="getAssignmentV2()">Get Assignment (v2)</button>
                         <div id="v2GetResponse" class="response" style="display:none;"></div>
                     </div>
+
+                    <div class="api-form">
+                        <h3>Update Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Assignment ID:</label>
+                            <input type="text" id="v2UpdateId" placeholder="assignment id">
+                        </div>
+                        <div class="form-group">
+                            <label>Title (optional):</label>
+                            <input type="text" id="v2UpdateTitle" placeholder="New title">
+                        </div>
+                        <div class="form-group">
+                            <label>Unit Code (optional):</label>
+                            <input type="text" id="v2UpdateUnitCode" placeholder="Unit code">
+                        </div>
+                        <div class="form-group">
+                            <label>Domain (optional):</label>
+                            <input type="text" id="v2UpdateDomain" placeholder="Domain">
+                        </div>
+                        <div class="form-group">
+                            <label>Due Date (YYYY-MM-DD or ISO) (optional):</label>
+                            <input type="text" id="v2UpdateDueDate" placeholder="2026-12-31">
+                        </div>
+                        <div class="form-group">
+                            <label>Description (optional):</label>
+                            <textarea id="v2UpdateDescription" rows="3" placeholder="Description"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Rubric JSON (optional):</label>
+                            <textarea id="v2UpdateRubric" rows="6" placeholder='{"rubric_id":"rub_x","criteria":[...]}'></textarea>
+                        </div>
+                        <button onclick="updateAssignmentV2()">Update Assignment (v2)</button>
+                        <div id="v2UpdateResponse" class="response" style="display:none;"></div>
+                    </div>
+
+                    <div class="api-form">
+                        <h3>Delete Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Assignment ID:</label>
+                            <input type="text" id="v2DeleteId" placeholder="assignment id">
+                        </div>
+                        <button onclick="deleteAssignmentV2()">Delete Assignment (v2)</button>
+                        <div id="v2DeleteResponse" class="response" style="display:none;"></div>
+                    </div>
             </div>
 
              <div class="api-section">
@@ -1449,6 +1493,72 @@ app.get('/', (req: Request, res: Response) => {
                     showResponse('v2GetResponse', result.data, !result.success);
                 } catch (err) {
                     showResponse('v2GetResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function updateAssignmentV2() {
+                const id = document.getElementById('v2UpdateId').value;
+                if (!id) {
+                    showResponse('v2UpdateResponse', { error: 'Assignment ID is required' }, true);
+                    return;
+                }
+
+                const data = {};
+                const title = document.getElementById('v2UpdateTitle').value;
+                const unit_code = document.getElementById('v2UpdateUnitCode').value;
+                const domain = document.getElementById('v2UpdateDomain').value;
+                const dueDate = document.getElementById('v2UpdateDueDate').value;
+                const description = document.getElementById('v2UpdateDescription').value;
+                const rubricRaw = document.getElementById('v2UpdateRubric').value.trim();
+
+                if (title) data.title = title;
+                if (unit_code) data.unit_code = unit_code;
+                if (domain) data.domain = domain;
+                if (dueDate) data.due_at = dueDate;
+                if (description) data.assignment_description = description;
+
+                if (rubricRaw) {
+                    try {
+                        data.rubric = JSON.parse(rubricRaw);
+                    } catch (err) {
+                        showResponse('v2UpdateResponse', { error: 'Invalid rubric JSON: ' + String(err) }, true);
+                        return;
+                    }
+                }
+
+                try {
+                    const res = await fetch('/api/v2/assignments/' + encodeURIComponent(id), {
+                        method: 'PUT',
+                        headers: getHeaders(),
+                        body: JSON.stringify(data)
+                    });
+                    const payload = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                    showResponse('v2UpdateResponse', { status: res.status, ok: res.ok, data: payload }, !res.ok);
+                } catch (err) {
+                    showResponse('v2UpdateResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function deleteAssignmentV2() {
+                const id = document.getElementById('v2DeleteId').value;
+                if (!id) {
+                    showResponse('v2DeleteResponse', { error: 'Assignment ID is required' }, true);
+                    return;
+                }
+
+                try {
+                    const res = await fetch('/api/v2/assignments/' + encodeURIComponent(id), {
+                        method: 'DELETE',
+                        headers: getHeaders()
+                    });
+                    if (res.status === 204) {
+                        showResponse('v2DeleteResponse', { success: true, message: 'Deleted' }, false);
+                    } else {
+                        const payload = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                        showResponse('v2DeleteResponse', { status: res.status, ok: res.ok, data: payload }, !res.ok);
+                    }
+                } catch (err) {
+                    showResponse('v2DeleteResponse', { error: String(err) }, true);
                 }
             }
         </script>
