@@ -8,13 +8,14 @@ import {
   deleteAssignment,
 } from '../../controllers/v2/assignments-controller.js';
 
-import validate from '../../middleware/validate.js';
+import validate, { validateQuery }  from '../../middleware/validate.js';
 import { authMiddleware } from '../../middleware/token-auth.js';
 import requireRole from '../../middleware/require-role.js';
 
 import {
   AssignmentCreateSchema,
   AssignmentUpdateSchema,
+  AssignmentListQuerySchema,
 } from '../../types/dto/v2/assignment.js';
 
 const router = express.Router();
@@ -33,6 +34,7 @@ router.get(
   '/',
   authMiddleware,
   requireRole('educator', 'admin'),
+  validateQuery(AssignmentListQuerySchema),
   listAssignments
 );
 

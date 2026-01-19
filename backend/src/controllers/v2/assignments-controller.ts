@@ -74,7 +74,7 @@ export const createAssignment = async (req: Request, res: Response): Promise<voi
 
     const body = (req as RequestWithValidatedBody).validatedBody as unknown as AssignmentCreateDTO;
     const description = body.description ?? body.assignment_description ?? '';
-    const dueRaw = (body as unknown as { due_at?: string }).due_at ?? body.due_date;
+    const dueRaw = body.due_at ?? body.due_date; //const dueRaw = (body as unknown as { due_at?: string }).due_at ?? body.due_date;
 
     const created = await AssignmentV2.create({
       title: body.title,

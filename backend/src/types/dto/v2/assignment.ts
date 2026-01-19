@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import mongoose from 'mongoose';
 
 export const RubricCriterionSchema = z.object({
   criterion_id: z.string().min(1),
@@ -14,13 +15,32 @@ export const RubricCriterionSchema = z.object({
   }),
 });
 
+// Define the lean interface once for submission and evaluation controllers to use
+export interface AssignmentLean {
+  id?: string;
+  _id?: mongoose.Types.ObjectId | string;                 // Added: Support for Mongoose raw ID
+  created_at: string | Date; // Updated: Support for Date objects from DB
+  description: string;
+  title: string;
+  unit_code: string;
+  due_at: string | Date | null; // Updated: Support for Date objects from DB
+  domain: string;
+  rubric?: {
+    rubric_id: string;
+    criteria: Array<z.infer<typeof RubricCriterionSchema>>;
+  };
+  owner_id?: mongoose.Types.ObjectId | string; // Updated: Support for ObjectId or string from DB
+}
+
 // Create (POST /v2/assignments)
 const AssignmentBaseSchema = z.object({
   title: z.string().min(1),
   unit_code: z.string().min(1),
   due_at: z.string().refine((s) => !Number.isNaN(Date.parse(s)), { message: "due_at must be ISO" }).optional(),
+  due_date: z.string().optional(), // V2 compatibility
   domain: z.string().min(1),
   description: z.string().min(1).optional(),
+  assignment_description: z.string().optional(), // V2 compatibility
   metadata: z.object({ stud_mode: z.boolean().optional() }).passthrough().optional(),
 
   rubric: z
@@ -53,14 +73,14 @@ const AssignmentBaseSchema = z.object({
 });
 
 export const AssignmentCreateSchema = AssignmentBaseSchema.superRefine((v, ctx) => {
-  if (!v.description) {
+  if (!v.description && !v.assignment_description) {
     ctx.addIssue({
       code: 'custom',
       path: ['description'],
       message: 'description is required',
     });
   }
-  if (!v.due_at) {
+  if (!v.due_at && !v.due_date) {
     ctx.addIssue({
       code: 'custom',
       path: ['due_at'],
@@ -85,9 +105,10 @@ const BoolQuery = z.preprocess((v) => {
 
 export const AssignmentListQuerySchema = z
   .object({
-    limit: z.coerce.number().int().min(1).max(100).default(20),
-    page: z.coerce.number().int().min(1).default(1),
-    offset: z.coerce.number().int().min(0).optional(),
+    // Removed pagination parameters for compatible with frontend
+    //limit: z.coerce.number().int().min(1).max(100).default(20),
+    //page: z.coerce.number().int().min(1).default(1),
+    //offset: z.coerce.number().int().min(0).optional(),
 
     sort_by: z.enum(['created_at', 'due_date', 'due_at', 'title']).default('created_at'),
     sort_order: z.enum(['asc', 'desc']).default('desc'),

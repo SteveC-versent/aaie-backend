@@ -364,303 +364,101 @@ app.get('/', (req: Request, res: Response) => {
             ` : ''}
 
             <div class="api-section">
-                <h2> LLM Pipeline APIs (Real Gemini API)</h2>
-                
-                <div class="api-form">
-                    <h3>1. AI Classification</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="llmDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
+                <h2>Version 2 Assignment APIs</h2>
+                    <div class="api-form">
+                        <h3>Create Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Title:</label>
+                            <input type="text" id="v2CreateTitle" value="Test V2 Assignment">
+                        </div>
+                        <div class="form-group">
+                            <label>Unit Code:</label>
+                            <input type="text" id="v2CreateUnitCode" value="SIT000">
+                        </div>
+                        <div class="form-group">
+                            <label>Domain:</label>
+                            <input type="text" id="v2CreateDomain" value="general">
+                        </div>
+                        <div class="form-group">
+                            <label>Due Date (YYYY-MM-DD):</label>
+                            <input type="text" id="v2CreateDueDate" value="2026-12-31">
+                        </div>
+                        <div class="form-group">
+                            <label>Description:</label>
+                            <textarea id="v2CreateDescription" rows="3">test</textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Rubric JSON (weights must sum to 100):</label>
+                            <textarea id="v2CreateRubric" rows="10">{"rubric_id":"rub_1","criteria":[{"criterion_id":"c1","name":"Quality","description":"Overall","weight":100,"performance_descriptors":{"excellent":"...","good":"...","average":"...","needs_improvement":"...","poor":"..."}}]}</textarea>
+                        </div>
+                        <button onclick="createAssignmentV2()">Create Assignment (v2)</button>
+                        <div id="v2CreateResponse" class="response" style="display:none;"></div>
                     </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="llmPrompt" rows="2">Analyze the impact of blockchain technology on financial reporting.</textarea>
+                    <div class="api-form">
+                        <h3>List Assignments v2</h3>
+                        <p style="font-size:13px;color:#666;margin-bottom:8px">Lists assignments using controller defaults (no client-side filters).</p>
+                        <button onclick="listAssignmentsV2()">List Assignments (v2)</button>
+                        <div id="v2ListResponse" class="response" style="display:none;"></div>
                     </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="llmSubmission" rows="4">Blockchain technology has the potential to revolutionize financial reporting by providing immutable records and real-time verification. This technology can enhance transparency and reduce fraud in financial statements.</textarea>
+                    <div class="api-form">
+                        <h3>Get Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Assignment ID:</label>
+                            <input type="text" id="v2GetId" placeholder="paste assignment id here">
+                        </div>
+                        <button onclick="getAssignmentV2()">Get Assignment (v2)</button>
+                        <div id="v2GetResponse" class="response" style="display:none;"></div>
                     </div>
-                    <button onclick="testLLMClassification()">Test AI Classification</button>
-                    <div id="llmClassifyResponse" class="response" style="display:none;"></div>
-                </div>
 
-                <div class="api-form">
-                    <h3>2. Confidence Scoring</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="confidenceDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
+                    <div class="api-form">
+                        <h3>Update Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Assignment ID:</label>
+                            <input type="text" id="v2UpdateId" placeholder="assignment id">
+                        </div>
+                        <div class="form-group">
+                            <label>Title (optional):</label>
+                            <input type="text" id="v2UpdateTitle" placeholder="New title">
+                        </div>
+                        <div class="form-group">
+                            <label>Unit Code (optional):</label>
+                            <input type="text" id="v2UpdateUnitCode" placeholder="Unit code">
+                        </div>
+                        <div class="form-group">
+                            <label>Domain (optional):</label>
+                            <input type="text" id="v2UpdateDomain" placeholder="Domain">
+                        </div>
+                        <div class="form-group">
+                            <label>Due Date (YYYY-MM-DD or ISO) (optional):</label>
+                            <input type="text" id="v2UpdateDueDate" placeholder="2026-12-31">
+                        </div>
+                        <div class="form-group">
+                            <label>Description (optional):</label>
+                            <textarea id="v2UpdateDescription" rows="3" placeholder="Description"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Rubric JSON (optional):</label>
+                            <textarea id="v2UpdateRubric" rows="6" placeholder='{"rubric_id":"rub_x","criteria":[...]}'></textarea>
+                        </div>
+                        <button onclick="updateAssignmentV2()">Update Assignment (v2)</button>
+                        <div id="v2UpdateResponse" class="response" style="display:none;"></div>
                     </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="confidencePrompt" rows="2">Evaluate this submission for quality and authenticity.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="confidenceSubmission" rows="4">This is a comprehensive analysis of the topic. I have thoroughly researched the subject matter and provided detailed insights based on my understanding.</textarea>
-                    </div>
-                    <button onclick="testLLMConfidence()">Test Confidence Scoring</button>
-                    <div id="llmConfidenceResponse" class="response" style="display:none;"></div>
-                </div>
 
-                <div class="api-form">
-                    <h3>3. Rubric-Based Evaluation</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="rubricDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
+                    <div class="api-form">
+                        <h3>Delete Assignment v2</h3>
+                        <div class="form-group">
+                            <label>Assignment ID:</label>
+                            <input type="text" id="v2DeleteId" placeholder="assignment id">
+                        </div>
+                        <button onclick="deleteAssignmentV2()">Delete Assignment (v2)</button>
+                        <div id="v2DeleteResponse" class="response" style="display:none;"></div>
                     </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="rubricPrompt" rows="2">Evaluate this submission against the rubric criteria for understanding, analysis, and writing quality.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="rubricSubmission" rows="4">This submission demonstrates a clear understanding of the key concepts. The analysis is thorough and well-structured, with good use of examples and evidence to support the arguments presented.</textarea>
-                    </div>
-                    <button onclick="testLLMRubric()">Test Rubric Evaluation</button>
-                    <div id="llmRubricResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>4. Comprehensive Feedback</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="feedbackDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="feedbackPrompt" rows="2">Provide comprehensive feedback on this submission, including strengths, weaknesses, and improvement suggestions.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="feedbackSubmission" rows="4">This is my analysis of the topic. I think the main points are important and I have tried to explain them clearly. There are some areas that could be improved but overall I believe this covers the key concepts.</textarea>
-                    </div>
-                    <button onclick="testLLMFeedback()">Test Comprehensive Feedback</button>
-                    <div id="llmFeedbackResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>5. Complete Evaluation (All-in-One)</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="evaluateDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="evaluatePrompt" rows="2">Provide a complete evaluation of this submission including classification, confidence, rubric scores, and comprehensive feedback.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="evaluateSubmission" rows="4">This submission presents a detailed analysis of the topic with clear arguments and supporting evidence. The writing is well-structured and demonstrates good understanding of the key concepts.</textarea>
-                    </div>
-                    <button onclick="testLLMEvaluation()">Test Complete Evaluation</button>
-                    <div id="llmEvaluateResponse" class="response" style="display:none;"></div>
-                </div>
             </div>
 
-            <div class="api-section">
-                <h2> PDF Submission & Rubric Evaluation APIs</h2>
-                
+             <div class="api-section">
+                <h2>Version 2 ParsePDF Util API</h2>
                 <div class="api-form">
-                    <h3>1. PDF Submission (with LLM Classification)</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="pdfAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="pdfStudentId" value="student1">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Name:</label>
-                        <input type="text" id="pdfStudentName" value="John Doe">
-                    </div>
-                    <div class="form-group">
-                        <label>PDF File:</label>
-                        <input type="file" id="pdfFile" accept=".pdf">
-                    </div>
-                    <button onclick="testPDFSubmission()">Test PDF Submission</button>
-                    <div id="pdfSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>2. Text Submission with Rubric Evaluation</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="textDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="textStudentId" value="student1">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="textSubmission" rows="6">This is a comprehensive analysis of the topic. I have thoroughly researched the subject matter and provided detailed insights based on my understanding of the key concepts.</textarea>
-                    </div>
-                    <button onclick="testRubricEvaluation()">Test Rubric Evaluation</button>
-                    <div id="rubricEvaluationResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>3. Backend LLM Integration Test</h3>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="backendDomain">
-                            <option value="Accounting">Accounting</option>
-                            <option value="Engineering">Engineering</option>
-                            <option value="IT">IT</option>
-                            <option value="Psychology">Psychology</option>
-                            <option value="Teaching">Teaching</option>
-                            <option value="accounting">Accounting</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Assignment Prompt:</label>
-                        <textarea id="backendPrompt" rows="2">Evaluate this submission for quality and authenticity.</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Student Submission:</label>
-                        <textarea id="backendSubmission" rows="4">This is my personal analysis. I believe that we need to consider multiple perspectives when examining this issue.</textarea>
-                    </div>
-                    <button onclick="testBackendLLM()">Test Backend LLM Integration</button>
-                    <div id="backendLLMResponse" class="response" style="display:none;"></div>
-                </div>
-            </div>
-
-            <div class="api-section">
-                <h2>Assignment APIs</h2>
-                
-                <div class="api-form">
-                    <h3>Create Test Assignment (for PDF Submission)</h3>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="testAssignmentTitle" value="Test Assignment for PDF Submission">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code (Domain):</label>
-                        <select id="testAssignmentUnitCode">
-                            <option value="accounting">Accounting</option>
-                            <option value="engineering">Engineering</option>
-                            <option value="it">IT</option>
-                            <option value="psychology">Psychology</option>
-                            <option value="teaching">Teaching</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="testAssignmentDescription" rows="3">Test assignment for PDF submission with LLM classification</textarea>
-                    </div>
-                    <button onclick="createTestAssignment()">Create Test Assignment</button>
-                    <div id="testAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-                
-                <div class="api-form">
-                    <h3>Create Assignment</h3>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="assignmentTitle" value="Test Assignment">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code:</label>
-                        <input type="text" id="assignmentUnitCode" value="CS101">
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="assignmentDescription" rows="3">Test assignment description</textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Due Date:</label>
-                        <input type="datetime-local" id="assignmentDueDate" value="2024-12-31T23:59">
-                    </div>
-                    <button onclick="createAssignment()">Create Assignment</button>
-                    <div id="createAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>List Assignments</h3>
-                    <button onclick="listAssignments()">Get Assignments</button>
-                    <div id="listAssignmentsResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Submit to Assignment</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="submitAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="submitStudentId" value="student1">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Name:</label>
-                        <input type="text" id="submitStudentName" value="John Doe">
-                    </div>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <select id="submitDomain">
-                            <option value="accounting">Accounting</option>
-                            <option value="engineering">Engineering</option>
-                            <option value="it">IT</option>
-                            <option value="psychology">Psychology</option>
-                            <option value="teaching">Teaching</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Content:</label>
-                        <textarea id="submitContent" rows="6">This is my personal analysis of AI. I believe that artificial intelligence has both benefits and challenges.</textarea>
-                    </div>
-                    <button onclick="submitToAssignment()">Submit</button>
-                    <div id="submitResponse" class="response" style="display:none;"></div>
-                </div>
-            </div>
-
-            <div class="api-section">
-                <h2>Assignment API v2</h2>
-
-                <div class="api-form">
-                    <h3>PDF Pre-processing (Parse PDF without saving)</h3>
+                    <h3>PDF Pre-processing (Parse Submission PDF file without saving)</h3>
                     <div class="form-group">
                         <label>PDF File:</label>
                         <input type="file" id="v2ParsePdfFile" accept=".pdf">
@@ -671,160 +469,7 @@ app.get('/', (req: Request, res: Response) => {
             </div>
 
             <div class="api-section">
-                <h2>Submission APIs</h2>
-                
-                <div class="api-form">
-                    <h3>Get Submission Details</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="getSubmissionId" placeholder="Enter submission ID">
-                    </div>
-                    <button onclick="getSubmission()">Get Submission</button>
-                    <div id="getSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Submission Status</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="updateStatusId" placeholder="Enter submission ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Status:</label>
-                        <select id="updateStatus">
-                            <option value="draft">Draft</option>
-                            <option value="submitted">Submitted</option>
-                            <option value="reviewed">Reviewed</option>
-                            <option value="needs_followup">Needs Follow-up</option>
-                            <option value="archived">Archived</option>
-                        </select>
-                    </div>
-                    <button onclick="updateSubmissionStatus()">Update Status</button>
-                    <div id="updateStatusResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Assignment</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="updateAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="updateAssignmentTitle">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code:</label>
-                        <input type="text" id="updateAssignmentUnitCode">
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="updateAssignmentDescription" rows="3"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Due Date:</label>
-                        <input type="datetime-local" id="updateAssignmentDueDate">
-                    </div>
-                    <button onclick="updateAssignment()">Update Assignment</button>
-                    <div id="updateAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Delete Assignment</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="deleteAssignmentId" placeholder="Enter assignment ID">
-                    </div>
-                    <button onclick="deleteAssignment()">Delete Assignment</button>
-                    <div id="deleteAssignmentResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Assignment V2 (PUT)</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="v2_assignment_id_update" placeholder="Enter assignment ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Title:</label>
-                        <input type="text" id="v2_title" placeholder="Enter title">
-                    </div>
-                    <div class="form-group">
-                        <label>Unit Code:</label>
-                        <input type="text" id="v2_unit_code" placeholder="Enter unit code">
-                    </div>
-                    <div class="form-group">
-                        <label>Due At (ISO date):</label>
-                        <input type="text" id="v2_due_at" placeholder="2024-12-31T23:59:59Z">
-                    </div>
-                    <div class="form-group">
-                        <label>Domain:</label>
-                        <input type="text" id="v2_domain" placeholder="Enter domain">
-                    </div>
-                    <div class="form-group">
-                        <label>Description:</label>
-                        <textarea id="v2_assignment_description" placeholder="Enter assignment description"></textarea>
-                    </div>
-                    <button onclick="updateAssignmentV2()">Update Assignment V2</button>
-                    <div id="updateAssignmentV2Response" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Delete Assignment V2 (DELETE)</h3>
-                    <div class="form-group">
-                        <label>Assignment ID:</label>
-                        <input type="text" id="v2_assignment_id_delete" placeholder="Enter assignment ID">
-                    </div>
-                    <button onclick="deleteAssignmentV2()">Delete Assignment V2</button>
-                    <div id="deleteAssignmentV2Response" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Update Submission</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="updateSubmissionId" placeholder="Enter submission ID">
-                    </div>
-                    <div class="form-group">
-                        <label>Student ID:</label>
-                        <input type="text" id="updateSubmissionStudentId">
-                    </div>
-                    <div class="form-group">
-                        <label>Student Name:</label>
-                        <input type="text" id="updateSubmissionStudentName">
-                    </div>
-                    <div class="form-group">
-                        <label>Content:</label>
-                        <textarea id="updateSubmissionContent" rows="6"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label>Status:</label>
-                        <select id="updateSubmissionStatus">
-                            <option value="draft">Draft</option>
-                            <option value="submitted">Submitted</option>
-                            <option value="reviewed">Reviewed</option>
-                            <option value="needs_followup">Needs Follow-up</option>
-                            <option value="archived">Archived</option>
-                        </select>
-                    </div>
-                    <button onclick="updateSubmission()">Update Submission</button>
-                    <div id="updateSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-
-                <div class="api-form">
-                    <h3>Delete Submission</h3>
-                    <div class="form-group">
-                        <label>Submission ID:</label>
-                        <input type="text" id="deleteSubmissionId" placeholder="Enter submission ID">
-                    </div>
-                    <button onclick="deleteSubmission()">Delete Submission</button>
-                    <div id="deleteSubmissionResponse" class="response" style="display:none;"></div>
-                </div>
-            </div>
-
-            <div class="api-section">
                 <h2>Version 2 Submission APIs</h2>
-
                 <div class="api-form">
                     <h3>List v2 Submissions</h3>
                     <button onclick="listV2Submissions()">List v2 Submissions</button>
@@ -907,7 +552,7 @@ app.get('/', (req: Request, res: Response) => {
                         <label>Chat Log (optional, JSON array of {role,message}):</label>
                         <textarea id="v2SubmitChatLog" rows="4" placeholder='[{"role":"user","message":"..."}]'></textarea>
                     </div>
-                    <button onclick="submitV2Assignment()">Submit v2 Assignment</button>
+                    <button onclick="submitV2Submission()">Submit v2 Submission</button>
                     <div id="submitV2Response" class="response" style="display:none;"></div>
                 </div>
                 
@@ -942,19 +587,6 @@ app.get('/', (req: Request, res: Response) => {
                 element.style.display = 'block';
                 element.innerHTML = JSON.stringify(data, null, 2);
                 element.className = 'response ' + (isError ? 'error' : 'success');
-            }
-
-            function getToken() {
-                return localStorage.getItem('AAIE_TOKEN') || window.AAIE_TOKEN || currentToken;
-            }
-
-            function authHeaders() {
-                const token = getToken();
-                const headers = { 'Content-Type': 'application/json' };
-                if (token) {
-                    headers['Authorization'] = 'Bearer ' + token;
-                }
-                return headers;
             }
 
             function getHeaders() {
@@ -1055,55 +687,6 @@ app.get('/', (req: Request, res: Response) => {
                     };
                 } catch (error) {
                     results.tests.llmPipeline = {
-                        status: 'FAIL',
-                        error: error.message
-                    };
-                }
-
-                // Test 3: LLM Classification
-                try {
-                    const testData = {
-                        domain: 'Accounting',
-                        prompt: 'Test classification',
-                        rubric: { rubric_id: 'test', criteria: [] },
-                        submission: 'This is a test submission for classification.'
-                    };
-                    const response = await fetch('http://localhost:8000/api/v1/classification', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(testData)
-                    });
-                    results.tests.llmClassification = {
-                        status: response.ok ? 'PASS' : 'FAIL',
-                        statusCode: response.status,
-                        data: response.ok ? await response.json() : await response.text()
-                    };
-                } catch (error) {
-                    results.tests.llmClassification = {
-                        status: 'FAIL',
-                        error: error.message
-                    };
-                }
-
-                // Test 4: Backend LLM Integration
-                try {
-                    const testData = {
-                        content: 'This is a test submission for backend integration.',
-                        domain: 'accounting',
-                        prompt: 'Test backend integration'
-                    };
-                    const response = await fetch('/llm/classify', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(testData)
-                    });
-                    results.tests.backendLLM = {
-                        status: response.ok ? 'PASS' : 'FAIL',
-                        statusCode: response.status,
-                        data: response.ok ? await response.json() : await response.text()
-                    };
-                } catch (error) {
-                    results.tests.backendLLM = {
                         status: 'FAIL',
                         error: error.message
                     };
@@ -1227,8 +810,6 @@ app.get('/', (req: Request, res: Response) => {
 
                 if (result.success && result.data.token) {
                     currentToken = result.data.token;
-                    localStorage.setItem('AAIE_TOKEN', currentToken);
-                    window.AAIE_TOKEN = currentToken;
                     document.getElementById('currentToken').textContent = currentToken;
                     document.getElementById('tokenDisplay').style.display = 'block';
                 }
@@ -1242,469 +823,400 @@ app.get('/', (req: Request, res: Response) => {
             }
 
             // LLM Pipeline API Functions
-            async function testLLMClassification() {
-                const data = {
-                    domain: document.getElementById('llmDomain').value,
-                    prompt: document.getElementById('llmPrompt').value,
-                    rubric: {
-                        rubric_id: 'test_rubric',
-                        criteria: []
-                    },
-                    submission: document.getElementById('llmSubmission').value
-                };
+            // The following functions are commented out as v1 LLM APIs are deprecated.
+            // async function testLLMClassification() {
+            //     const data = {
+            //         domain: document.getElementById('llmDomain').value,
+            //         prompt: document.getElementById('llmPrompt').value,
+            //         rubric: {
+            //             rubric_id: 'test_rubric',
+            //             criteria: []
+            //         },
+            //         submission: document.getElementById('llmSubmission').value
+            //     };
 
-                try {
-                    const response = await fetch('http://localhost:8000/api/v1/classification', {
-                    method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data)
-                });
+            //     try {
+            //         const response = await fetch('http://localhost:8000/api/v1/classification', {
+            //         method: 'POST',
+            //             headers: { 'Content-Type': 'application/json' },
+            //         body: JSON.stringify(data)
+            //     });
 
-                    const result = await response.json();
-                    showResponse('llmClassifyResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('llmClassifyResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('llmClassifyResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('llmClassifyResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            async function testLLMConfidence() {
-                const data = {
-                    domain: document.getElementById('confidenceDomain').value,
-                    prompt: document.getElementById('confidencePrompt').value,
-                    rubric: {
-                        rubric_id: 'test_rubric',
-                        criteria: []
-                    },
-                    submission: document.getElementById('confidenceSubmission').value
-                };
+            // async function testLLMConfidence() {
+            //     const data = {
+            //         domain: document.getElementById('confidenceDomain').value,
+            //         prompt: document.getElementById('confidencePrompt').value,
+            //         rubric: {
+            //             rubric_id: 'test_rubric',
+            //             criteria: []
+            //         },
+            //         submission: document.getElementById('confidenceSubmission').value
+            //     };
 
-                try {
-                    const response = await fetch('http://localhost:8000/api/v1/confidence', {
-                    method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data)
-                });
+            //     try {
+            //         const response = await fetch('http://localhost:8000/api/v1/confidence', {
+            //         method: 'POST',
+            //             headers: { 'Content-Type': 'application/json' },
+            //         body: JSON.stringify(data)
+            //     });
 
-                    const result = await response.json();
-                    showResponse('llmConfidenceResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('llmConfidenceResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('llmConfidenceResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('llmConfidenceResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            async function testLLMRubric() {
-                const data = {
-                    domain: document.getElementById('rubricDomain').value,
-                    prompt: document.getElementById('rubricPrompt').value,
-                    rubric: {
-                        rubric_id: 'test_rubric',
-                        criteria: [
-                            { criterion_id: 'c1', name: 'Understanding', description: 'Demonstrates understanding of key concepts' },
-                            { criterion_id: 'c2', name: 'Analysis', description: 'Provides critical analysis' },
-                            { criterion_id: 'c3', name: 'Writing', description: 'Clear and well-structured writing' }
-                        ]
-                    },
-                    submission: document.getElementById('rubricSubmission').value
-                };
+            // async function testLLMRubric() {
+            //     const data = {
+            //         domain: document.getElementById('rubricDomain').value,
+            //         prompt: document.getElementById('rubricPrompt').value,
+            //         rubric: {
+            //             rubric_id: 'test_rubric',
+            //             criteria: [
+            //                 { criterion_id: 'c1', name: 'Understanding', description: 'Demonstrates understanding of key concepts' },
+            //                 { criterion_id: 'c2', name: 'Analysis', description: 'Provides critical analysis' },
+            //                 { criterion_id: 'c3', name: 'Writing', description: 'Clear and well-structured writing' }
+            //             ]
+            //         },
+            //         submission: document.getElementById('rubricSubmission').value
+            //     };
 
-                try {
-                    const response = await fetch('http://localhost:8000/api/v1/rubric-scores', {
-                    method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(data)
-                });
+            //     try {
+            //         const response = await fetch('http://localhost:8000/api/v1/rubric-scores', {
+            //         method: 'POST',
+            //             headers: { 'Content-Type': 'application/json' },
+            //         body: JSON.stringify(data)
+            //     });
 
-                    const result = await response.json();
-                    showResponse('llmRubricResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('llmRubricResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('llmRubricResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('llmRubricResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            async function testLLMFeedback() {
-                const data = {
-                    domain: document.getElementById('feedbackDomain').value,
-                    prompt: document.getElementById('feedbackPrompt').value,
-                    rubric: {
-                        rubric_id: 'test_rubric',
-                        criteria: []
-                    },
-                    submission: document.getElementById('feedbackSubmission').value
-                };
+            // async function testLLMFeedback() {
+            //     const data = {
+            //         domain: document.getElementById('feedbackDomain').value,
+            //         prompt: document.getElementById('feedbackPrompt').value,
+            //         rubric: {
+            //             rubric_id: 'test_rubric',
+            //             criteria: []
+            //         },
+            //         submission: document.getElementById('feedbackSubmission').value
+            //     };
 
-                try {
-                    const response = await fetch('http://localhost:8000/api/v1/feedback', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(data)
-                    });
+            //     try {
+            //         const response = await fetch('http://localhost:8000/api/v1/feedback', {
+            //             method: 'POST',
+            //             headers: { 'Content-Type': 'application/json' },
+            //             body: JSON.stringify(data)
+            //         });
                     
-                    const result = await response.json();
-                    showResponse('llmFeedbackResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('llmFeedbackResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('llmFeedbackResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('llmFeedbackResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            async function testLLMEvaluation() {
-                const data = {
-                    domain: document.getElementById('evaluateDomain').value,
-                    prompt: document.getElementById('evaluatePrompt').value,
-                    rubric: {
-                        rubric_id: 'test_rubric',
-                        criteria: [
-                            { criterion_id: 'c1', name: 'Understanding', description: 'Demonstrates understanding of key concepts' },
-                            { criterion_id: 'c2', name: 'Analysis', description: 'Provides critical analysis' },
-                            { criterion_id: 'c3', name: 'Writing', description: 'Clear and well-structured writing' }
-                        ]
-                    },
-                    submission: document.getElementById('evaluateSubmission').value
-                };
+            // async function testLLMEvaluation() {
+            //     const data = {
+            //         domain: document.getElementById('evaluateDomain').value,
+            //         prompt: document.getElementById('evaluatePrompt').value,
+            //         rubric: {
+            //             rubric_id: 'test_rubric',
+            //             criteria: [
+            //                 { criterion_id: 'c1', name: 'Understanding', description: 'Demonstrates understanding of key concepts' },
+            //                 { criterion_id: 'c2', name: 'Analysis', description: 'Provides critical analysis' },
+            //                 { criterion_id: 'c3', name: 'Writing', description: 'Clear and well-structured writing' }
+            //             ]
+            //         },
+            //         submission: document.getElementById('evaluateSubmission').value
+            //     };
 
-                try {
-                    const response = await fetch('http://localhost:8000/api/v1/evaluate', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(data)
-                    });
+            //     try {
+            //         const response = await fetch('http://localhost:8000/api/v1/evaluate', {
+            //             method: 'POST',
+            //             headers: { 'Content-Type': 'application/json' },
+            //             body: JSON.stringify(data)
+            //         });
                     
-                    const result = await response.json();
-                    showResponse('llmEvaluateResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('llmEvaluateResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('llmEvaluateResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('llmEvaluateResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            // PDF Submission and Rubric Evaluation Functions
-            async function testPDFSubmission() {
-                const assignmentId = document.getElementById('pdfAssignmentId').value;
-                const studentId = document.getElementById('pdfStudentId').value;
-                const studentName = document.getElementById('pdfStudentName').value;
-                const fileInput = document.getElementById('pdfFile');
+            // // PDF Submission and Rubric Evaluation Functions
+            // async function testPDFSubmission() {
+            //     const assignmentId = document.getElementById('pdfAssignmentId').value;
+            //     const studentId = document.getElementById('pdfStudentId').value;
+            //     const studentName = document.getElementById('pdfStudentName').value;
+            //     const fileInput = document.getElementById('pdfFile');
 
-                if (!assignmentId) {
-                    showResponse('pdfSubmissionResponse', { error: 'Assignment ID is required' }, true);
-                    return;
-                }
+            //     if (!assignmentId) {
+            //         showResponse('pdfSubmissionResponse', { error: 'Assignment ID is required' }, true);
+            //         return;
+            //     }
 
-                if (!fileInput.files[0]) {
-                    showResponse('pdfSubmissionResponse', { error: 'PDF file is required' }, true);
-                    return;
-                }
+            //     if (!fileInput.files[0]) {
+            //         showResponse('pdfSubmissionResponse', { error: 'PDF file is required' }, true);
+            //         return;
+            //     }
 
-                const formData = new FormData();
-                formData.append('pdf', fileInput.files[0]);
-                formData.append('assignmentId', assignmentId);
-                formData.append('student_id', studentId);
-                formData.append('student_name', studentName);
+            //     const formData = new FormData();
+            //     formData.append('pdf', fileInput.files[0]);
+            //     formData.append('assignmentId', assignmentId);
+            //     formData.append('student_id', studentId);
+            //     formData.append('student_name', studentName);
 
-                try {
-                    const response = await fetch('/api/pdf-submission/submit', {
-                        method: 'POST',
-                        body: formData
-                    });
+            //     try {
+            //         const response = await fetch('/api/pdf-submission/submit', {
+            //             method: 'POST',
+            //             body: formData
+            //         });
                     
-                    const result = await response.json();
-                    showResponse('pdfSubmissionResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('pdfSubmissionResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('pdfSubmissionResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('pdfSubmissionResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            async function testRubricEvaluation() {
-                const data = {
-                    submission: document.getElementById('textSubmission').value,
-                    domain: document.getElementById('textDomain').value,
-                    student_id: document.getElementById('textStudentId').value
-                };
+            // async function testRubricEvaluation() {
+            //     const data = {
+            //         submission: document.getElementById('textSubmission').value,
+            //         domain: document.getElementById('textDomain').value,
+            //         student_id: document.getElementById('textStudentId').value
+            //     };
 
-                try {
-                    const response = await fetch('/api/rubric-evaluation/evaluate', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(data)
-                    });
+            //     try {
+            //         const response = await fetch('/api/rubric-evaluation/evaluate', {
+            //             method: 'POST',
+            //             headers: { 'Content-Type': 'application/json' },
+            //             body: JSON.stringify(data)
+            //         });
                     
-                    const result = await response.json();
-                    showResponse('rubricEvaluationResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('rubricEvaluationResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('rubricEvaluationResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('rubricEvaluationResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            async function testBackendLLM() {
-                const data = {
-                    content: document.getElementById('backendSubmission').value,
-                    domain: document.getElementById('backendDomain').value,
-                    prompt: document.getElementById('backendPrompt').value
-                };
+            // async function testBackendLLM() {
+            //     const data = {
+            //         content: document.getElementById('backendSubmission').value,
+            //         domain: document.getElementById('backendDomain').value,
+            //         prompt: document.getElementById('backendPrompt').value
+            //     };
 
-                try {
-                    const response = await fetch('/llm/classify', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(data)
-                    });
+            //     try {
+            //         const response = await fetch('/llm/classify', {
+            //             method: 'POST',
+            //             headers: { 'Content-Type': 'application/json' },
+            //             body: JSON.stringify(data)
+            //         });
                     
-                    const result = await response.json();
-                    showResponse('backendLLMResponse', result, !response.ok);
-                } catch (error) {
-                    showResponse('backendLLMResponse', { error: error.message }, true);
-                }
-            }
+            //         const result = await response.json();
+            //         showResponse('backendLLMResponse', result, !response.ok);
+            //     } catch (error) {
+            //         showResponse('backendLLMResponse', { error: error.message }, true);
+            //     }
+            // }
 
-            async function createTestAssignment() {
-                const data = {
-                    title: document.getElementById('testAssignmentTitle').value,
-                    description: document.getElementById('testAssignmentDescription').value,
-                    due_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(), // 30 days from now
-                    unit_code: document.getElementById('testAssignmentUnitCode').value
-                };
+            // async function createTestAssignment() {
+            //     const data = {
+            //         title: document.getElementById('testAssignmentTitle').value,
+            //         description: document.getElementById('testAssignmentDescription').value,
+            //         due_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(), // 30 days from now
+            //         unit_code: document.getElementById('testAssignmentUnitCode').value
+            //     };
 
-                const result = await makeRequest('/api/assignments', {
-                    method: 'POST',
-                    body: JSON.stringify(data)
-                });
+            //     const result = await makeRequest('/api/assignments', {
+            //         method: 'POST',
+            //         body: JSON.stringify(data)
+            //     });
 
-                if (result.success && result.data._id) {
-                    // Auto-fill the assignment ID in the PDF submission form
-                    document.getElementById('pdfAssignmentId').value = result.data._id;
-                    document.getElementById('submitAssignmentId').value = result.data._id;
+            //     if (result.success && result.data._id) {
+            //         // Auto-fill the assignment ID in the PDF submission form
+            //         document.getElementById('pdfAssignmentId').value = result.data._id;
+            //         document.getElementById('submitAssignmentId').value = result.data._id;
                     
-                    showResponse('testAssignmentResponse', {
-                        success: true,
-                        message: 'Test assignment created successfully!',
-                        assignment_id: result.data._id,
-                        note: 'Assignment ID has been auto-filled in the PDF submission forms below.'
-                    }, false);
-                } else {
-                    showResponse('testAssignmentResponse', result.data, !result.success);
-                }
-            }
+            //         showResponse('testAssignmentResponse', {
+            //             success: true,
+            //             message: 'Test assignment created successfully!',
+            //             assignment_id: result.data._id,
+            //             note: 'Assignment ID has been auto-filled in the PDF submission forms below.'
+            //         }, false);
+            //     } else {
+            //         showResponse('testAssignmentResponse', result.data, !result.success);
+            //     }
+            // }
 
-            async function createAssignment() {
-                const data = {
-                    title: document.getElementById('assignmentTitle').value,
-                    unit_code: document.getElementById('assignmentUnitCode').value,
-                    description: document.getElementById('assignmentDescription').value,
-                    due_at: document.getElementById('assignmentDueDate').value
-                };
+            // async function createAssignment() {
+            //     const data = {
+            //         title: document.getElementById('assignmentTitle').value,
+            //         unit_code: document.getElementById('assignmentUnitCode').value,
+            //         description: document.getElementById('assignmentDescription').value,
+            //         due_at: document.getElementById('assignmentDueDate').value
+            //     };
 
-                const result = await makeRequest('/api/assignments', {
-                    method: 'POST',
-                    body: JSON.stringify(data)
-                });
+            //     const result = await makeRequest('/api/assignments', {
+            //         method: 'POST',
+            //         body: JSON.stringify(data)
+            //     });
 
-                showResponse('createAssignmentResponse', result.data, !result.success);
-            }
+            //     showResponse('createAssignmentResponse', result.data, !result.success);
+            // }
 
-            async function listAssignments() {
-                const result = await makeRequest('/api/assignments');
-                showResponse('listAssignmentsResponse', result.data, !result.success);
-            }
+            // async function listAssignments() {
+            //     const result = await makeRequest('/api/assignments');
+            //     showResponse('listAssignmentsResponse', result.data, !result.success);
+            // }
 
-            async function submitToAssignment() {
-                const assignmentId = document.getElementById('submitAssignmentId').value;
-                if (!assignmentId) {
-                    showResponse('submitResponse', { error: 'Please enter an assignment ID' }, true);
-                    return;
-                }
+            // async function submitToAssignment() {
+            //     const assignmentId = document.getElementById('submitAssignmentId').value;
+            //     if (!assignmentId) {
+            //         showResponse('submitResponse', { error: 'Please enter an assignment ID' }, true);
+            //         return;
+            //     }
 
-                const data = {
-                    student_id: document.getElementById('submitStudentId').value,
-                    student_name: document.getElementById('submitStudentName').value,
-                    content: document.getElementById('submitContent').value,
-                    domain: document.getElementById('submitDomain') ? document.getElementById('submitDomain').value : 'accounting'
-                };
+            //     const data = {
+            //         student_id: document.getElementById('submitStudentId').value,
+            //         student_name: document.getElementById('submitStudentName').value,
+            //         content: document.getElementById('submitContent').value,
+            //         domain: document.getElementById('submitDomain') ? document.getElementById('submitDomain').value : 'accounting'
+            //     };
 
-                const result = await makeRequest('/api/assignments/' + assignmentId + '/submit', {
-                    method: 'POST',
-                    body: JSON.stringify(data)
-                });
+            //     const result = await makeRequest('/api/assignments/' + assignmentId + '/submit', {
+            //         method: 'POST',
+            //         body: JSON.stringify(data)
+            //     });
 
-                showResponse('submitResponse', result.data, !result.success);
-            }
+            //     showResponse('submitResponse', result.data, !result.success);
+            // }
 
-            async function getSubmission() {
-                const submissionId = document.getElementById('getSubmissionId').value;
-                if (!submissionId) {
-                    showResponse('getSubmissionResponse', { error: 'Please enter a submission ID' }, true);
-                    return;
-                }
+            // async function getSubmission() {
+            //     const submissionId = document.getElementById('getSubmissionId').value;
+            //     if (!submissionId) {
+            //         showResponse('getSubmissionResponse', { error: 'Please enter a submission ID' }, true);
+            //         return;
+            //     }
 
-                const result = await makeRequest('/api/submissions/' + submissionId);
-                showResponse('getSubmissionResponse', result.data, !result.success);
-            }
+            //     const result = await makeRequest('/api/submissions/' + submissionId);
+            //     showResponse('getSubmissionResponse', result.data, !result.success);
+            // }
 
-            async function updateSubmissionStatus() {
-                const submissionId = document.getElementById('updateStatusId').value;
-                if (!submissionId) {
-                    showResponse('updateStatusResponse', { error: 'Please enter a submission ID' }, true);
-                    return;
-                }
+            // async function updateSubmissionStatus() {
+            //     const submissionId = document.getElementById('updateStatusId').value;
+            //     if (!submissionId) {
+            //         showResponse('updateStatusResponse', { error: 'Please enter a submission ID' }, true);
+            //         return;
+            //     }
 
-                const data = {
-                    status: document.getElementById('updateStatus').value
-                };
+            //     const data = {
+            //         status: document.getElementById('updateStatus').value
+            //     };
 
-                const result = await makeRequest('/api/submissions/' + submissionId + '/status', {
-                    method: 'PATCH',
-                    body: JSON.stringify(data)
-                });
+            //     const result = await makeRequest('/api/submissions/' + submissionId + '/status', {
+            //         method: 'PATCH',
+            //         body: JSON.stringify(data)
+            //     });
 
-                showResponse('updateStatusResponse', result.data, !result.success);
-            }
+            //     showResponse('updateStatusResponse', result.data, !result.success);
+            // }
 
-            async function updateAssignment() {
-                const assignmentId = document.getElementById('updateAssignmentId').value;
-                if (!assignmentId) {
-                    showResponse('updateAssignmentResponse', { error: 'Please enter an assignment ID' }, true);
-                    return;
-                }
+            // async function updateAssignment() {
+            //     const assignmentId = document.getElementById('updateAssignmentId').value;
+            //     if (!assignmentId) {
+            //         showResponse('updateAssignmentResponse', { error: 'Please enter an assignment ID' }, true);
+            //         return;
+            //     }
 
-                const data = {};
-                const title = document.getElementById('updateAssignmentTitle').value;
-                const unitCode = document.getElementById('updateAssignmentUnitCode').value;
-                const description = document.getElementById('updateAssignmentDescription').value;
-                const dueDate = document.getElementById('updateAssignmentDueDate').value;
+            //     const data = {};
+            //     const title = document.getElementById('updateAssignmentTitle').value;
+            //     const unitCode = document.getElementById('updateAssignmentUnitCode').value;
+            //     const description = document.getElementById('updateAssignmentDescription').value;
+            //     const dueDate = document.getElementById('updateAssignmentDueDate').value;
 
-                if (title) data.title = title;
-                if (unitCode) data.unit_code = unitCode;
-                if (description) data.description = description;
-                if (dueDate) data.due_at = dueDate;
+            //     if (title) data.title = title;
+            //     if (unitCode) data.unit_code = unitCode;
+            //     if (description) data.description = description;
+            //     if (dueDate) data.due_at = dueDate;
 
-                const result = await makeRequest('/api/assignments/' + assignmentId, {
-                    method: 'PUT',
-                    body: JSON.stringify(data)
-                });
+            //     const result = await makeRequest('/api/assignments/' + assignmentId, {
+            //         method: 'PUT',
+            //         body: JSON.stringify(data)
+            //     });
 
-                showResponse('updateAssignmentResponse', result.data, !result.success);
-            }
+            //     showResponse('updateAssignmentResponse', result.data, !result.success);
+            // }
 
-            async function deleteAssignment() {
-                const assignmentId = document.getElementById('deleteAssignmentId').value;
-                if (!assignmentId) {
-                    showResponse('deleteAssignmentResponse', { error: 'Please enter an assignment ID' }, true);
-                    return;
-                }
+            // async function deleteAssignment() {
+            //     const assignmentId = document.getElementById('deleteAssignmentId').value;
+            //     if (!assignmentId) {
+            //         showResponse('deleteAssignmentResponse', { error: 'Please enter an assignment ID' }, true);
+            //         return;
+            //     }
 
-                const result = await makeRequest('/api/assignments/' + assignmentId, {
-                    method: 'DELETE'
-                });
+            //     const result = await makeRequest('/api/assignments/' + assignmentId, {
+            //         method: 'DELETE'
+            //     });
 
-                showResponse('deleteAssignmentResponse', result.data, !result.success);
-            }
+            //     showResponse('deleteAssignmentResponse', result.data, !result.success);
+            // }
 
-            async function updateAssignmentV2() {
-                const assignmentId = document.getElementById('v2_assignment_id_update').value;
-                if (!assignmentId) {
-                    showResponse('updateAssignmentV2Response', { error: 'Please enter an assignment ID' }, true);
-                    return;
-                }
+            // async function updateSubmission() {
+            //     const submissionId = document.getElementById('updateSubmissionId').value;
+            //     if (!submissionId) {
+            //         showResponse('updateSubmissionResponse', { error: 'Please enter a submission ID' }, true);
+            //         return;
+            //     }
 
-                const data = {};
-                const title = document.getElementById('v2_title').value;
-                const unitCode = document.getElementById('v2_unit_code').value;
-                const dueAt = document.getElementById('v2_due_at').value;
-                const description = document.getElementById('v2_assignment_description').value;
+            //     const data = {};
+            //     const studentId = document.getElementById('updateSubmissionStudentId').value;
+            //     const studentName = document.getElementById('updateSubmissionStudentName').value;
+            //     const content = document.getElementById('updateSubmissionContent').value;
+            //     const status = document.getElementById('updateSubmissionStatus').value;
 
-                if (title) data.title = title;
-                if (unitCode) data.unit_code = unitCode;
-                if (dueAt) data.due_at = dueAt;
-                if (description) data.assignment_description = description;
+            //     if (studentId) data.student_id = studentId;
+            //     if (studentName) data.student_name = studentName;
+            //     if (content) data.content = content;
+            //     if (status) data.status = status;
 
-                if (Object.keys(data).length === 0) {
-                    showResponse('updateAssignmentV2Response', { error: 'Please provide at least one field to update' }, true);
-                    return;
-                }
+            //     const result = await makeRequest('/api/submissions/' + submissionId, {
+            //         method: 'PUT',
+            //         body: JSON.stringify(data)
+            //     });
 
-                try {
-                    const response = await fetch('/api/v2/assignments/' + assignmentId, {
-                        method: 'PUT',
-                        headers: authHeaders(),
-                        body: JSON.stringify(data)
-                    });
-                    const result = await response.json();
-                    const pre = document.getElementById('updateAssignmentV2Response');
-                    if (pre) {
-                        pre.style.display = 'block';
-                        pre.innerHTML = response.status + '\n' + JSON.stringify(result, null, 2);
-                        pre.className = 'response ' + (response.ok ? 'success' : 'error');
-                    }
-                } catch (error) {
-                    showResponse('updateAssignmentV2Response', { error: error.message }, true);
-                }
-            }
+            //     showResponse('updateSubmissionResponse', result.data, !result.success);
+            // }
 
-            async function deleteAssignmentV2() {
-                const assignmentId = document.getElementById('v2_assignment_id_delete').value;
-                if (!assignmentId) {
-                    showResponse('deleteAssignmentV2Response', { error: 'Please enter an assignment ID' }, true);
-                    return;
-                }
+            // async function deleteSubmission() {
+            //     const submissionId = document.getElementById('deleteSubmissionId').value;
+            //     if (!submissionId) {
+            //         showResponse('deleteSubmissionResponse', { error: 'Please enter a submission ID' }, true);
+            //         return;
+            //     }
 
-                try {
-                    const response = await fetch('/api/v2/assignments/' + assignmentId, {
-                        method: 'DELETE',
-                        headers: authHeaders()
-                    });
-                    let result;
-                    const contentType = response.headers.get('content-type');
-                    if (contentType && contentType.includes('application/json')) {
-                        result = await response.json();
-                    } else {
-                        result = { status: response.status, statusText: response.statusText };
-                    }
-                    const pre = document.getElementById('deleteAssignmentV2Response');
-                    if (pre) {
-                        pre.style.display = 'block';
-                        pre.innerHTML = response.status + '\n' + JSON.stringify(result, null, 2);
-                        pre.className = 'response ' + (response.ok ? 'success' : 'error');
-                    }
-                } catch (error) {
-                    showResponse('deleteAssignmentV2Response', { error: error.message }, true);
-                }
-            }
+            //     const result = await makeRequest('/api/submissions/' + submissionId, {
+            //         method: 'DELETE'
+            //     });
 
-            async function updateSubmission() {
-                const submissionId = document.getElementById('updateSubmissionId').value;
-                if (!submissionId) {
-                    showResponse('updateSubmissionResponse', { error: 'Please enter a submission ID' }, true);
-                    return;
-                }
-
-                const data = {};
-                const studentId = document.getElementById('updateSubmissionStudentId').value;
-                const studentName = document.getElementById('updateSubmissionStudentName').value;
-                const content = document.getElementById('updateSubmissionContent').value;
-                const status = document.getElementById('updateSubmissionStatus').value;
-
-                if (studentId) data.student_id = studentId;
-                if (studentName) data.student_name = studentName;
-                if (content) data.content = content;
-                if (status) data.status = status;
-
-                const result = await makeRequest('/api/submissions/' + submissionId, {
-                    method: 'PUT',
-                    body: JSON.stringify(data)
-                });
-
-                showResponse('updateSubmissionResponse', result.data, !result.success);
-            }
-
-            async function deleteSubmission() {
-                const submissionId = document.getElementById('deleteSubmissionId').value;
-                if (!submissionId) {
-                    showResponse('deleteSubmissionResponse', { error: 'Please enter a submission ID' }, true);
-                    return;
-                }
-
-                const result = await makeRequest('/api/submissions/' + submissionId, {
-                    method: 'DELETE'
-                });
-
-                showResponse('deleteSubmissionResponse', result.data, !result.success);
-            }
+            //     showResponse('deleteSubmissionResponse', result.data, !result.success);
+            // }
+            // -- End of v1 API functions --
 
             // v2 Submission API helpers
             async function listV2Submissions() {
@@ -1764,7 +1276,7 @@ app.get('/', (req: Request, res: Response) => {
             }
                 
             // v2 interactive submit to assignment
-            async function submitV2Assignment() {
+            async function submitV2Submission() {
                 const aid = document.getElementById('v2SubmitAssignmentId').value;
                 const studentId = document.getElementById('v2SubmitStudentId').value;
                 const studentName = document.getElementById('v2SubmitStudentName').value;
@@ -1837,10 +1349,12 @@ app.get('/', (req: Request, res: Response) => {
                     showResponse('rcProfileV2Response', { status: res.status, ok: res.ok, data });
                 } catch (err) {
                     showResponse('rcProfileV2Response', { error: String(err) }, true);
-            // Assignment API v2 - PDF Pre-processing
+                }
+            }
+            
+            // Version 2 ParsePDF Util API for PDF text extraction of Submission
             async function testV2ParsePdf() {
                 const fileInput = document.getElementById('v2ParsePdfFile');
-
                 if (!fileInput.files[0]) {
                     showResponse('v2ParsePdfResponse', {
                         status: 'CLIENT_VALIDATION',
@@ -1848,16 +1362,13 @@ app.get('/', (req: Request, res: Response) => {
                     }, true);
                     return;
                 }
-
                 const formData = new FormData();
                 formData.append('pdf', fileInput.files[0]);
-
                 try {
                     const response = await fetch('/api/v2/utils/parse-pdf', {
                         method: 'POST',
                         body: formData
                     });
-
                     const result = await response.json();
                     // Add status code to the response
                     const responseWithStatus = {
@@ -1871,6 +1382,136 @@ app.get('/', (req: Request, res: Response) => {
                         status: 'NETWORK_ERROR',
                         error: error.message
                     }, true);
+                }
+            }
+            
+            // Version 2 Assignment APIs helper functions
+
+            async function createAssignmentV2() {
+                const title = document.getElementById('v2CreateTitle').value;
+                const unit_code = document.getElementById('v2CreateUnitCode').value;
+                const domain = document.getElementById('v2CreateDomain').value;
+                const dueDateRaw = document.getElementById('v2CreateDueDate').value;
+                const description = document.getElementById('v2CreateDescription').value;
+                const rubricRaw = document.getElementById('v2CreateRubric').value;
+
+                let rubric = null;
+                try {
+                    rubric = JSON.parse(rubricRaw);
+                } catch (err) {
+                    showResponse('v2CreateResponse', { error: 'Invalid rubric JSON: ' + String(err) }, true);
+                    return;
+                }
+
+                const payload = {
+                    title,
+                    unit_code,
+                    domain,
+                    description,
+                    due_at: dueDateRaw ? new Date(dueDateRaw).toISOString() : undefined,
+                    rubric
+                };
+
+                try {
+                    const res = await fetch('/api/v2/assignments', {
+                        method: 'POST',
+                        headers: getHeaders(),
+                        body: JSON.stringify(payload)
+                    });
+                    const data = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                    showResponse('v2CreateResponse', { status: res.status, ok: res.ok, data }, !res.ok);
+                } catch (err) {
+                    showResponse('v2CreateResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function listAssignmentsV2() {
+                try {
+                    const result = await makeRequest('/api/v2/assignments');
+                    showResponse('v2ListResponse', result.data, !result.success);
+                } catch (err) {
+                    showResponse('v2ListResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function getAssignmentV2() {
+                const id = document.getElementById('v2GetId').value;
+                if (!id) {
+                    showResponse('v2GetResponse', { error: 'Please enter an assignment ID' }, true);
+                    return;
+                }
+
+                try {
+                    const result = await makeRequest('/api/v2/assignments/' + encodeURIComponent(id));
+                    showResponse('v2GetResponse', result.data, !result.success);
+                } catch (err) {
+                    showResponse('v2GetResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function updateAssignmentV2() {
+                const id = document.getElementById('v2UpdateId').value;
+                if (!id) {
+                    showResponse('v2UpdateResponse', { error: 'Assignment ID is required' }, true);
+                    return;
+                }
+
+                const data = {};
+                const title = document.getElementById('v2UpdateTitle').value;
+                const unit_code = document.getElementById('v2UpdateUnitCode').value;
+                const domain = document.getElementById('v2UpdateDomain').value;
+                const dueDate = document.getElementById('v2UpdateDueDate').value;
+                const description = document.getElementById('v2UpdateDescription').value;
+                const rubricRaw = document.getElementById('v2UpdateRubric').value.trim();
+
+                if (title) data.title = title;
+                if (unit_code) data.unit_code = unit_code;
+                if (domain) data.domain = domain;
+                if (dueDate) data.due_at = dueDate;
+                if (description) data.assignment_description = description;
+
+                if (rubricRaw) {
+                    try {
+                        data.rubric = JSON.parse(rubricRaw);
+                    } catch (err) {
+                        showResponse('v2UpdateResponse', { error: 'Invalid rubric JSON: ' + String(err) }, true);
+                        return;
+                    }
+                }
+
+                try {
+                    const res = await fetch('/api/v2/assignments/' + encodeURIComponent(id), {
+                        method: 'PUT',
+                        headers: getHeaders(),
+                        body: JSON.stringify(data)
+                    });
+                    const payload = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                    showResponse('v2UpdateResponse', { status: res.status, ok: res.ok, data: payload }, !res.ok);
+                } catch (err) {
+                    showResponse('v2UpdateResponse', { error: String(err) }, true);
+                }
+            }
+
+            async function deleteAssignmentV2() {
+                const id = document.getElementById('v2DeleteId').value;
+                if (!id) {
+                    showResponse('v2DeleteResponse', { error: 'Assignment ID is required' }, true);
+                    return;
+                }
+
+                try {
+                    const res = await fetch('/api/v2/assignments/' + encodeURIComponent(id), {
+                        method: 'DELETE',
+                        headers: getHeaders()
+                    });
+                    if (res.status === 204) {
+                        showResponse('v2DeleteResponse', { success: true, message: 'Deleted' }, false);
+                    } else {
+                        const payload = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : await res.text();
+                        showResponse('v2DeleteResponse', { status: res.status, ok: res.ok, data: payload }, !res.ok);
+                    }
+                } catch (err) {
+                    showResponse('v2DeleteResponse', { error: String(err) }, true);
                 }
             }
         </script>
