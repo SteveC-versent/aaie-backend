@@ -1,5 +1,3 @@
-import { Request } from 'express';
-
 declare global {
   namespace Express {
     interface Request {
@@ -9,6 +7,18 @@ declare global {
         email: string;
       };
     }
+    interface Response {
+      locals: {
+        [key: string]: unknown;
+        studMode?: boolean;
+        stubs?: {
+          getEvaluation?: (submission: unknown, assignment: unknown) => unknown;
+          getRcProfile?: (submission: unknown, assignment: unknown) => unknown;
+        } | undefined;
+      };
+    }
   }
 }
+
+export {};
 

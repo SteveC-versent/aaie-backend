@@ -28,7 +28,7 @@ services:
     environment:
       - NODE_ENV=development
       - PORT=4000
-      - MONGODB_URI=mongodb://mongodb:27017/aaie_technical
+      - MONGODB_URI=mongodb://mongodb:27017/aaie_dev
       - AI_SERVICE_URL=http://llm-pipeline:8000
       - USE_IN_MEMORY_DB=false
     volumes:
@@ -45,14 +45,20 @@ services:
   # LLM Pipeline Service - Development mode
   llm-pipeline-dev:
     build:
-      context: ./llm-eval-pipeline_updated
+      context: ./llm-eval-pipeline
       dockerfile: Dockerfile.dev
+    container_name: aaie-llm-pipeline-dev
     ports:
       - "8000:8000"
     environment:
       - PYTHONPATH=/app
+      - DATA_DIR=/app/data
+      - GEMINI_API_KEY=your_gemini_api_key_here
+      - GEMINI_MODEL=gemini-2.5-flash
+      - TEMPERATURE=0.2
+      - MAX_OUTPUT_TOKENS=1024
     volumes:
-      - ./llm-eval-pipeline_updated:/app
+      - ./llm-eval-pipeline/app/data:/app/data
     networks:
       - aaie-network
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
@@ -63,7 +69,7 @@ services:
     ports:
       - "27017:27017"
     environment:
-      - MONGO_INITDB_DATABASE=aaie_technical
+      - MONGO_INITDB_DATABASE=aaie_dev
     volumes:
       - mongodb-data:/data/db
     networks:

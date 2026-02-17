@@ -1,0 +1,8 @@
+{
+  "success": true,
+  "data": {
+    "id": "sample",
+    "title": "v2 sample",
+    "description": "This is a predictable mock response for v2 when STUD_MODE is enabled"
+  }
+}

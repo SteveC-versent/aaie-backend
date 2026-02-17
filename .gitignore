@@ -1,2 +1,91 @@
+# -----------------------
+# Node.js
+# -----------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+package-lock.json
+pnpm-lock.yaml
+
+# -----------------------
+# TypeScript
+# -----------------------
+dist/
+build/
+out/
+*.tsbuildinfo
+
+# -----------------------
+# Environment / Secrets
+# -----------------------
+.env
+.env.*
+!.env.example
+
+# -----------------------
+# Logs
+# -----------------------
+logs/
+*.log
+*.log.*
+log.txt
+
+# -----------------------
+# Uploaded Files (Multer)
+# -----------------------
+uploads/
+temp/
+tmp/
+
+# -----------------------
+# OS Files
+# -----------------------
+.DS_Store
+Thumbs.db
+
+# -----------------------
+# Editor / IDE
+# -----------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# -----------------------
+# Testing
+# -----------------------
+coverage/
+.nyc_output/
+
+# -----------------------
+# Debug / Runtime
+# -----------------------
+coverage/
+.cache/
+.tmp/
+temp/
+tmp/
+
+# -----------------------
+# Local Certificates (if any)
+# -----------------------
+*.pem
+*.crt
+*.key
+
+# pm2 process logs/state
+.pids
+*.pid
+*.seed
+
+# -----------------------
+# Docker
+# -----------------------
+docker-data/
+docker-compose.override.yml
+
+# -----------------
 .DS_Store
 
