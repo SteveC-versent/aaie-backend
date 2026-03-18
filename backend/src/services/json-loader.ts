@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { AssignmentData } from '../types/assignment.js';
+import logger from '../utils/logger.js';
 
 export class JSONLoaderService {
   private jsonDirectory: string;
@@ -30,16 +31,16 @@ export class JSONLoaderService {
           if (this.validateAssignmentData(assignmentData)) {
             assignments.push(assignmentData);
           } else {
-            console.warn(`Invalid structure in file: ${file}`);
+            logger.warn(`Invalid structure in file: ${file}`);
           }
         } catch (error) {
-          console.error(`Error loading file ${file}:`, error);
+          logger.error(`Error loading file ${file}:`, error);
         }
       }
 
       return assignments;
     } catch (error) {
-      console.error('Error loading JSON files:', error);
+      logger.error('Error loading JSON files:', error);
       throw new Error('Failed to load assignment data from JSON files');
     }
   }
@@ -65,7 +66,7 @@ export class JSONLoaderService {
       
       return null;
     } catch (error) {
-      console.error(`Error loading assignment for domain ${domain}:`, error);
+      logger.error(`Error loading assignment for domain ${domain}:`, error);
       return null;
     }
   }
@@ -90,13 +91,13 @@ export class JSONLoaderService {
             domains.push(assignmentData.domain);
           }
         } catch (error) {
-          console.error(`Error reading domain from file ${file}:`, error);
+          logger.error(`Error reading domain from file ${file}:`, error);
         }
       }
       
       return domains;
     } catch (error) {
-      console.error('Error getting available domains:', error);
+      logger.error('Error getting available domains:', error);
       return [];
     }
   }
@@ -104,20 +105,22 @@ export class JSONLoaderService {
   /**
    * Validate assignment data structure
    */
-  private validateAssignmentData(data: any): data is AssignmentData {
-    return (
-      data &&
-      typeof data.domain === 'string' &&
-      typeof data.prompt === 'string' &&
-      data.rubric &&
-      typeof data.rubric.rubric_id === 'string' &&
-      Array.isArray(data.rubric.criteria) &&
-      Array.isArray(data.submissions) &&
-      data.submissions.every((sub: any) => 
-        typeof sub.final_submission === 'string' &&
-        ['AI', 'Human', 'Hybrid'].includes(sub.label_type)
-      )
-    );
+  private validateAssignmentData(data: unknown): data is AssignmentData {
+    if (!data || typeof data !== 'object') return false;
+    const d = data as Record<string, unknown>;
+    if (typeof d.domain !== 'string') return false;
+    if (typeof d.prompt !== 'string') return false;
+    if (!d.rubric || typeof d.rubric !== 'object') return false;
+    const rubric = d.rubric as Record<string, unknown>;
+    if (typeof rubric.rubric_id !== 'string') return false;
+    if (!Array.isArray(rubric.criteria)) return false;
+    if (!Array.isArray(d.submissions)) return false;
+    const submissions = d.submissions as unknown[];
+    return submissions.every(sub => {
+      if (!sub || typeof sub !== 'object') return false;
+      const s = sub as Record<string, unknown>;
+      return typeof s.final_submission === 'string' && typeof s.label_type === 'string' && ['AI', 'Human', 'Hybrid'].includes(String(s.label_type));
+    });
   }
 
   /**
@@ -154,7 +157,7 @@ export class JSONLoaderService {
         labelTypeCounts
       };
     } catch (error) {
-      console.error('Error getting data statistics:', error);
+      logger.error('Error getting data statistics:', error);
       throw new Error('Failed to get data statistics');
     }
   }

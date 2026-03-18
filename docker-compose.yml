@@ -26,7 +26,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=4000
-      - MONGODB_URI=mongodb://mongodb:27017/aaie_technical
+      - MONGODB_URI=mongodb://mongodb:27017/aaie_prod
       - AI_SERVICE_URL=http://llm-pipeline:8000
       - LLM_PIPELINE_URL=http://llm-pipeline:8000
       - USE_IN_MEMORY_DB=false
@@ -42,7 +42,7 @@ services:
   # LLM Pipeline Service - Python + FastAPI
   llm-pipeline:
     build:
-      context: ./llm-eval-pipeline_updated
+      context: ./llm-eval-pipeline
       dockerfile: Dockerfile
     ports:
       - "8000:8000"
@@ -55,7 +55,7 @@ services:
       - TEMPERATURE=0.2
       - MAX_OUTPUT_TOKENS=1024
     volumes:
-      - ./llm-eval-pipeline_updated/app/data:/app/data
+      - ./llm-eval-pipeline/app/data:/app/data
     networks:
       - aaie-network
     restart: unless-stopped
@@ -66,7 +66,7 @@ services:
     ports:
       - "27017:27017"
     environment:
-      - MONGO_INITDB_DATABASE=aaie_technical
+      - MONGO_INITDB_DATABASE=aaie_prod
     volumes:
       - mongodb-data:/data/db
     networks:

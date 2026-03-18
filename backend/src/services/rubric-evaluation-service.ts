@@ -1,5 +1,28 @@
-import { JSONAssignment, IAssignment } from '../models/Assignment.js';
+import { Assignment, AssignmentDocument } from '../models/v1/Assignment.js';
 import { AIService } from '../ai-service.js';
+import logger from '../utils/logger.js';
+
+type Criterion = {
+  criterion_id?: string;
+  id?: string;
+  name?: string;
+  description?: string;
+  performance_descriptors?: Record<string, unknown>;
+};
+
+type CriterionEvaluation = {
+  level: 'poor' | 'needs_improvement' | 'average' | 'good' | 'excellent';
+  reasoning: string;
+  evidence: string[];
+  suggestions: string[];
+};
+
+type CombinedAnalysis = {
+  strengths: string[];
+  weaknesses: string[];
+  improvement_areas: string[];
+  next_steps: string[];
+};
 
 export interface RubricEvaluationResult {
   assignment_id: string;
@@ -40,15 +63,18 @@ export class RubricEvaluationService {
    */
   async evaluateSubmission(
     submission: string,
-    assignment: IAssignment,
+    assignment: AssignmentDocument,
     studentId: string
   ): Promise<RubricEvaluationResult> {
     try {
+      if (studentId) {
+        logger.info(`Evaluating submission for student: ${studentId}`);
+      }
       // Step 1: Evaluate against rubric criteria
       const rubricScores = await this.evaluateRubricCriteria(submission, assignment);
       
       // Step 2: Get LLM classification using real LLM pipeline
-      const llmClassification = await this.aiService.classifySubmission(submission, assignment.domain);
+      const llmClassification = await this.aiService.classifySubmission(submission, assignment.domain || '');
       
       // Step 3: Generate combined analysis
       const combinedAnalysis = await this.generateCombinedAnalysis(
@@ -71,8 +97,8 @@ export class RubricEvaluationService {
 
       return {
         assignment_id: assignment._id?.toString() || '',
-        domain: assignment.domain,
-        rubric_id: assignment.rubric.rubric_id,
+        domain: assignment.domain || '',
+        rubric_id: assignment.rubric?.rubric_id || '',
         criterion_scores: rubricScores,
         overall_level: overallLevel,
         rubric_feedback: rubricFeedback,
@@ -84,7 +110,7 @@ export class RubricEvaluationService {
         combined_analysis: combinedAnalysis
       };
     } catch (error) {
-      console.error('Rubric evaluation failed:', error);
+      logger.error('Rubric evaluation failed:', error);
       throw new Error(`Failed to evaluate submission: ${error}`);
     }
   }
@@ -94,22 +120,25 @@ export class RubricEvaluationService {
    */
   private async evaluateRubricCriteria(
     submission: string,
-    assignment: IAssignment
-  ): Promise<{ [criterion_id: string]: any }> {
-    const scores: { [criterion_id: string]: any } = {};
+    assignment: AssignmentDocument
+  ): Promise<Record<string, CriterionEvaluation>> {
+    const scores: Record<string, CriterionEvaluation> = {};
 
-    for (const criterion of assignment.rubric.criteria) {
+    const criteria = Array.isArray(assignment.rubric?.criteria) ? assignment.rubric!.criteria as unknown[] : [];
+    for (const criterionRaw of criteria) {
+      const criterion = (criterionRaw && typeof criterionRaw === 'object') ? (criterionRaw as Record<string, unknown>) : {};
+      const criterionId = String(criterion.criterion_id ?? criterion.id ?? criterion.name ?? 'unknown');
       try {
         const criterionEvaluation = await this.evaluateCriterion(
           submission,
-          criterion,
-          assignment.domain
+          criterion as Criterion,
+          assignment.domain || ''
         );
-        scores[criterion.criterion_id] = criterionEvaluation;
+        scores[criterionId] = criterionEvaluation;
       } catch (error) {
-        console.error(`Failed to evaluate criterion ${criterion.criterion_id}:`, error);
+        logger.error(`Failed to evaluate criterion ${criterionId}:`, error);
         // Fallback to average level
-        scores[criterion.criterion_id] = {
+        scores[criterionId] = {
           level: 'average',
           reasoning: 'Evaluation failed, assigned average level',
           evidence: [],
@@ -126,37 +155,38 @@ export class RubricEvaluationService {
    */
   private async evaluateCriterion(
     submission: string,
-    criterion: any,
+    criterion: Criterion,
     domain: string
-  ): Promise<any> {
-    const prompt = this.buildCriterionPrompt(submission, criterion, domain);
-    
+  ): Promise<CriterionEvaluation> {
+    const prompt = this.buildCriterionPrompt(submission, criterion, domain || '');
+
     // Use LLM to evaluate the criterion
     const response = await this.aiService.evaluateCriterion(prompt);
-    
+
     return {
       level: response.level,
       reasoning: response.reasoning,
       evidence: response.evidence,
       suggestions: response.suggestions
-    };
+    } as CriterionEvaluation;
   }
 
   /**
    * Build prompt for criterion evaluation
    */
-  private buildCriterionPrompt(submission: string, criterion: any, domain: string): string {
+  private buildCriterionPrompt(submission: string, criterion: Criterion, domain: string): string {
+    const perf = criterion.performance_descriptors ?? {};
     return `You are an expert educator evaluating a student submission in the domain of ${domain}.
 
-CRITERION: ${criterion.name}
-DESCRIPTION: ${criterion.description}
+CRITERION: ${String(criterion.name ?? '')}
+DESCRIPTION: ${String(criterion.description ?? '')}
 
 PERFORMANCE LEVELS:
-- Excellent: ${criterion.performance_descriptors.excellent}
-- Good: ${criterion.performance_descriptors.good}
-- Average: ${criterion.performance_descriptors.average}
-- Needs Improvement: ${criterion.performance_descriptors.needs_improvement}
-- Poor: ${criterion.performance_descriptors.poor}
+- Excellent: ${String(perf.excellent ?? '')}
+- Good: ${String(perf.good ?? '')}
+- Average: ${String(perf.average ?? '')}
+- Needs Improvement: ${String(perf.needs_improvement ?? '')}
+- Poor: ${String(perf.poor ?? '')}
 
 STUDENT SUBMISSION:
 ${submission}
@@ -181,19 +211,17 @@ Respond in JSON format:
    */
   private async generateCombinedAnalysis(
     submission: string,
-    assignment: IAssignment,
-    rubricScores: any,
-    llmClassification: any
-  ): Promise<any> {
+    assignment: AssignmentDocument,
+    rubricScores: Record<string, CriterionEvaluation>,
+    llmClassification: { classification: string; confidence: number }
+  ): Promise<CombinedAnalysis> {
     const prompt = `Analyze this student submission combining rubric evaluation and AI detection insights.
 
-DOMAIN: ${assignment.domain}
+DOMAIN: ${assignment.domain || ''}
 SUBMISSION: ${submission}
 
 RUBRIC SCORES:
-${Object.entries(rubricScores).map(([id, score]: [string, any]) => 
-  `- ${id}: ${score.level}`
-).join('\n')}
+${Object.entries(rubricScores).map(([id, score]: [string, CriterionEvaluation]) => `- ${id}: ${score.level}`).join('\n')}
 
 AI CLASSIFICATION: ${llmClassification.classification} (${Math.round(llmClassification.confidence * 100)}% confidence)
 
@@ -213,7 +241,7 @@ Respond in JSON format:
 
     // Use LLM to generate combined analysis
     const response = await this.aiService.generateCombinedAnalysis(prompt);
-    return response;
+    return response as CombinedAnalysis;
   }
 
   /**
@@ -221,19 +249,18 @@ Respond in JSON format:
    */
   private async generateRubricFeedback(
     submission: string,
-    assignment: IAssignment,
-    rubricScores: any,
+    assignment: AssignmentDocument,
+    rubricScores: Record<string, CriterionEvaluation>,
     overallLevel: string
   ): Promise<string> {
+    // Prompt template (kept as active string to pass to AI service)
     const prompt = `Generate personalized feedback for a student submission based on rubric evaluation.
 
-DOMAIN: ${assignment.domain}
+DOMAIN: ${assignment.domain || ''}
 OVERALL LEVEL: ${overallLevel}
 
 RUBRIC EVALUATION:
-${Object.entries(rubricScores).map(([id, score]: [string, any]) => 
-  `- ${id}: ${score.level} - ${score.reasoning}`
-).join('\n')}
+${Object.entries(rubricScores).map(([id, score]) => `- ${id}: ${score.level} - ${score.reasoning}`).join('\n')}
 
 Provide encouraging, specific, and actionable feedback that:
 1. Acknowledges strengths
@@ -243,16 +270,16 @@ Provide encouraging, specific, and actionable feedback that:
 
 Keep the tone supportive and constructive.`;
 
-    // Use LLM to generate feedback
-    const response = await this.aiService.generateRubricFeedback(submission, assignment.rubric, rubricScores);
+    // Use LLM to generate feedback (pass overallLevel and prompt for richer output)
+    const response = await this.aiService.generateRubricFeedback(submission, assignment.rubric || {}, rubricScores, overallLevel, prompt);
     return response;
   }
 
   /**
    * Calculate overall level from criterion levels
    */
-  private calculateOverallLevel(rubricScores: any): 'poor' | 'needs_improvement' | 'average' | 'good' | 'excellent' {
-    const levels = Object.values(rubricScores).map((score: any) => score.level);
+  private calculateOverallLevel(rubricScores: Record<string, CriterionEvaluation>): 'poor' | 'needs_improvement' | 'average' | 'good' | 'excellent' {
+    const levels = Object.values(rubricScores).map((score) => score.level);
     
     // Count occurrences of each level
     const levelCounts = {
@@ -276,14 +303,14 @@ Keep the tone supportive and constructive.`;
    */
   async getAvailableRubrics(): Promise<{ domain: string; rubric_id: string; criteria_count: number }[]> {
     try {
-      const assignments = await JSONAssignment.find({ isActive: true });
+      const assignments = await Assignment.find({ isActive: true });
       return assignments.map(assignment => ({
-        domain: assignment.domain,
-        rubric_id: assignment.rubric.rubric_id,
-        criteria_count: assignment.rubric.criteria.length
+        domain: assignment.domain || '',
+        rubric_id: assignment.rubric?.rubric_id || '',
+        criteria_count: assignment.rubric?.criteria?.length || 0
       }));
     } catch (error) {
-      console.error('Failed to get available rubrics:', error);
+      logger.error('Failed to get available rubrics:', error);
       return [];
     }
   }
@@ -291,11 +318,11 @@ Keep the tone supportive and constructive.`;
   /**
    * Get rubric by domain
    */
-  async getRubricByDomain(domain: string): Promise<IAssignment | null> {
+  async getRubricByDomain(domain: string): Promise<AssignmentDocument | null> {
     try {
-      return await JSONAssignment.findOne({ domain, isActive: true });
+      return await Assignment.findOne({ domain, isActive: true });
     } catch (error) {
-      console.error(`Failed to get rubric for domain ${domain}:`, error);
+      logger.error(`Failed to get rubric for domain ${domain}:`, error);
       return null;
     }
   }
@@ -303,11 +330,11 @@ Keep the tone supportive and constructive.`;
   /**
    * Get assignment by ID
    */
-  async getAssignmentById(assignmentId: string): Promise<IAssignment | null> {
+  async getAssignmentById(assignmentId: string): Promise<AssignmentDocument | null> {
     try {
-      return await JSONAssignment.findById(assignmentId);
+      return await Assignment.findById(assignmentId);
     } catch (error) {
-      console.error(`Failed to get assignment by ID ${assignmentId}:`, error);
+      logger.error(`Failed to get assignment by ID ${assignmentId}:`, error);
       return null;
     }
   }
